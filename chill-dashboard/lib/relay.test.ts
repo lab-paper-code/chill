@@ -25,7 +25,7 @@ test("event history accepts bounded opaque cursors without mixing exact-time rea
 test("fixed-chill-server relay enforces path, origin, body and credential boundaries", async () => {
   const env = {
     CHILL_BASE_URL: "https://chill.example:8443", CHILL_NAMESPACE: "research", CHILL_SYSTEM_NAME: "chill",
-    CHILL_QUERY_TIMEOUT_MS: "10000", CHILL_MUTATION_TIMEOUT_MS: "60000", CHILL_INFER_TIMEOUT_MS: "30000",
+    CHILL_QUERY_TIMEOUT_MS: "10000", CHILL_MUTATION_TIMEOUT_MS: "60000", CHILL_INFER_TIMEOUT_MS: "30000", CHILL_OPERATION_TIMEOUT_MS: "1800000",
     CHILL_MAX_REQUEST_BYTES: "8388608", CHILL_PAGE_SIZE: "50", CHILL_MAX_PAGE_SIZE: "200",
     CHILL_MAX_WINDOW_HOURS: "24", CHILL_POLL_INTERVAL_MS: "5000",
   }
@@ -124,6 +124,15 @@ test("approved long inference lifetime keeps delivery without enlarging metadata
   assert.equal(relayPlan("PUT", ["v1", "models", "smol"], "", config).timeoutMs, 60000)
 })
 
+test("operation timeout defaults to 30 minutes, is bounded, and only the operations route uses it", () => {
+  const base = { CHILL_BASE_URL: "https://chill.example", CHILL_NAMESPACE: "research", CHILL_SYSTEM_NAME: "chill" }
+  const config = serverConfig(base)
+  assert.equal(config.operationTimeoutMs, 1_800_000)
+  assert.equal(relayPlan("POST", ["v1", "scheduler", "operations"], "", config).timeoutMs, 1_800_000)
+  assert.equal(relayPlan("PUT", ["v1", "scheduler", "settings"], "", config).timeoutMs, config.mutationTimeoutMs)
+  assert.equal(serverConfig({ ...base, CHILL_OPERATION_TIMEOUT_MS: "3600000" }).operationTimeoutMs, 3_600_000)
+  for (const value of ["0", "3600001", "1.5", "-1", ""]) assert.throws(() => serverConfig({ ...base, CHILL_OPERATION_TIMEOUT_MS: value }), /DashboardConfigInvalid/)})
+
 test("evaluation relay permits only contracted operations with conditional stop", () => {
   const config = serverConfig({
     CHILL_BASE_URL: "https://chill.example", CHILL_NAMESPACE: "research", CHILL_SYSTEM_NAME: "chill",
@@ -192,7 +201,7 @@ test("scheduler consumer routes enforce exact methods and bounded observation qu
   })
   assert.throws(() => plan("PUT", "v1/scheduler/settings", "?from=now"), /DashboardQueryInvalid/)
   assert.deepEqual(plan("POST", "v1/scheduler/operations"), {
-    path: "/api/v1/scheduler/operations", kind: "mutation", timeoutMs: config.mutationTimeoutMs, bodyAllowed: true,
+    path: "/api/v1/scheduler/operations", kind: "mutation", timeoutMs: config.operationTimeoutMs, bodyAllowed: true,
   })
   for (const method of ["GET", "PUT", "DELETE", "PATCH", "HEAD", "OPTIONS"]) {
     assert.throws(() => plan(method, "v1/scheduler/operations"), { message: "DashboardMethodNotAllowed", status: 405 })

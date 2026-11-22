@@ -6,12 +6,16 @@ import type { LiveCluster, LiveReservation } from "./live.ts"
 
 const kindLabels: Record<string, string> = {
   prepare: "실행 준비", route: "요청 분배 변경", unroute: "요청 분배 해제", release: "자원 예약 해제", reset: "서비스 초기화",
-  stop: "요청 접수 중지", drain: "기존 요청 마무리", remove: "인스턴스 제거", power: "전력모드 변경", resize: "인스턴스 교체",
+  stop: "요청 접수 중지", drain: "기존 요청 마무리", remove: "인스턴스 제거", power: "전력 모드 변경", resize: "인스턴스 교체",
   "manual-static-routing": "설정한 요청 분배 적용",
   "measurement-post": "측정 요청", "measurement-delete": "측정 요청 삭제", "measurement-handback": "측정 장치 반환", "measurement-preflight": "측정 사전 검사",
 }
 /** Unknown kinds show "—" (null); the screen puts the code in the tooltip. */
 export const actionKindLabel = (kind: string): string | null => kindLabels[kind] ?? null
+/** Kinds of POST v1/scheduler/operations. */
+export type OperationKind = "prepare" | "remove" | "route" | "unroute" | "release" | "reset" | "power"
+/** A manual operation's name: its menu item, dialog title and result toast use the history word. */
+export const operationLabel = (kind: OperationKind): string => kindLabels[kind]
 
 const phases: Record<string, StatusInfo> = {
   Accepted: { label: "접수됨", tone: "progress" },
@@ -59,7 +63,7 @@ export function planVsActual(action: SchedulerActionObservation & { expectedSeco
   if (action.kind === "power") {
     const after = obj(result?.actual)?.powerMode
     const to = typeof plan?.to === "string" ? plan.to : null
-    if (to || typeof after === "string") rows.push({ label: "전력모드", plan: to, actual: typeof after === "string" ? after : null })
+    if (to || typeof after === "string") rows.push({ label: "전력 모드", plan: to, actual: typeof after === "string" ? after : null })
   }
   return rows
 }

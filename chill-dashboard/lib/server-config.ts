@@ -4,6 +4,7 @@ export type PublicConfig = {
   queryTimeoutMs: number
   mutationTimeoutMs: number
   inferTimeoutMs: number
+  operationTimeoutMs: number
   maxRequestBytes: number
   pageSize: number
   maxPageSize: number
@@ -41,6 +42,7 @@ export function serverConfig(env: Readonly<Record<string, string | undefined>> =
     queryTimeoutMs: integer("CHILL_QUERY_TIMEOUT_MS", 10_000, 3_600_000),
     mutationTimeoutMs: integer("CHILL_MUTATION_TIMEOUT_MS", 60_000, 3_600_000),
     inferTimeoutMs: integer("CHILL_INFER_TIMEOUT_MS", 30_000, 3_600_000),
+    operationTimeoutMs: integer("CHILL_OPERATION_TIMEOUT_MS", 1_800_000, 3_600_000),
     maxRequestBytes: integer("CHILL_MAX_REQUEST_BYTES", 8_388_608, 67_108_864),
     pageSize: integer("CHILL_PAGE_SIZE", 50, 200),
     maxPageSize: integer("CHILL_MAX_PAGE_SIZE", 200, 200),
@@ -59,6 +61,7 @@ export function publicConfig(): PublicConfig {
     queryTimeoutMs: config.queryTimeoutMs,
     mutationTimeoutMs: config.mutationTimeoutMs,
     inferTimeoutMs: config.inferTimeoutMs,
+    operationTimeoutMs: config.operationTimeoutMs,
     maxRequestBytes: config.maxRequestBytes,
     pageSize: config.pageSize,
     maxPageSize: config.maxPageSize,

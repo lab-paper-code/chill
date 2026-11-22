@@ -155,6 +155,8 @@ Rows by columns (e.g. power modes by execution paths) with a pinned row-header c
 
 `Dialog open, onOpenChange, title, size?="sm"|"md"|"lg"|"xl", footer?, onSubmit?, busy?, children`: the same native modal for short content that is neither a confirmation nor a row preview (a comparison table, a short form). Esc closes it; focus returns to the opener, also when it was opened from a `more` menu item. `onSubmit` makes the body and `footer` one form (a `type="submit"` button in `footer` submits; the default is prevented). `busy` while a request runs: Esc, backdrop and close do nothing and the close button is hidden; disable the footer's 취소 and give the submit `loading`. Children mount only while open; to reset form state on each open, key the component that owns it by an open counter. Never import `DialogBlock` in screens.
 
+`ReasonField value onChange label?="사유" required? maxLength?=500 disabled?`: the labelled reason textarea of a change (the one `ConfirmDialog.reason` renders); in a `Dialog` form put it last in the body; spaces alone fail `required` with "입력 필요".
+
 ### ConfirmDialog
 | Prop | Type | Notes |
 |---|---|---|

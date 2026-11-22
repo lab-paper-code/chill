@@ -85,6 +85,7 @@ Server runtime environment:
 | `CHILL_SYSTEM_NAME` | Required real system name |
 | `CHILL_QUERY_TIMEOUT_MS` | Default `10000` |
 | `CHILL_MUTATION_TIMEOUT_MS` | Default `60000` |
+| `CHILL_OPERATION_TIMEOUT_MS` | Default `1800000`; relay cap for `POST v1/scheduler/operations`, which blocks until the operation ends |
 | `CHILL_INFER_TIMEOUT_MS` | Default `30000`; align with server request cap |
 | `CHILL_MAX_REQUEST_BYTES` | Default `8388608`; request/response bound |
 | `CHILL_PAGE_SIZE` / `CHILL_MAX_PAGE_SIZE` | Default `50` / `200` |

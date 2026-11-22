@@ -39,6 +39,7 @@ TokenReview와 정확한 verb/path SAR을 수행한다. Query의 재검증에서
 폼은 정의/영향 검토 뒤 명시 제출하고 원본을 조회한다. UID와 resourceVersion/
 If-Match로 교체/충돌을 차단한다. 201/202와 실제 완료는 구별한다. 응답 미수신은
 결과 미확인으로 표시하고 원본 확인 전 자동 재제출하지 않는다.
+Relay 시간 상한은 query 10초, 변경 60초, 수동 스케줄러 작업(`POST v1/scheduler/operations`)은 서버가 끝까지 막으므로 30분이다.
 
 Settings GET의 ETag를 PUT If-Match로 보낸다. 첫 입력 시 baseline/ETag를 고정하고
 검토/적용 전 재조회에서 달라지면 draft를 유지한 충돌 비교로 간다. 409는 최신

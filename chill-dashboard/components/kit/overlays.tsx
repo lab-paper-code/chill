@@ -94,13 +94,43 @@ export function ConfirmDialog(props: ConfirmProps) {
     </Modal>
   )
 }
+/**
+ * The labelled reason of a change. Native `required` stays (spaces alone count as missing); a failure shows
+ * "입력 필요" under the field, never the browser bubble. ConfirmDialog's `reason` and form dialogs use it.
+ */
+export function ReasonField({ value, onChange, label = "사유", required = false, maxLength = 500, disabled }: {
+  value: string; onChange: (value: string) => void
+  label?: string; required?: boolean; maxLength?: number; disabled?: boolean
+}) {
+  const [error, setError] = React.useState("")
+  const id = React.useId()
+  const errorId = `${id}-error`
+  const ref = React.useRef<HTMLTextAreaElement>(null)
+  React.useEffect(() => { ref.current?.setCustomValidity(required && value !== "" && !value.trim() ? "입력 필요" : "") }, [required, value])
+  return (
+    <div className="grid gap-1.5">
+      <Label htmlFor={id}>{label}</Label>
+      <Textarea
+        ref={ref} id={id} value={value}
+        onChange={event => { onChange(event.target.value); if (error && event.target.value.trim()) setError("") }}
+        onInvalid={ownInvalid(setError)}
+        data-own-validity=""
+        required={required}
+        aria-invalid={!!error}
+        aria-describedby={error ? errorId : undefined}
+        maxLength={maxLength}
+        rows={3}
+        disabled={disabled}
+        className="user-invalid:border-fail"
+      />
+      {error && <p id={errorId} className="flex items-center gap-1 text-xs font-medium text-fail"><AlertCircle className="size-3.5 shrink-0" aria-hidden="true" />{error}</p>}
+    </div>
+  )
+}
+
 // Mounted only while open, so the reason starts empty every time.
 function ConfirmBody({ onOpenChange, title, target, changes, children, confirmLabel = "확인", tone = "default", reason, pending = false, onConfirm }: ConfirmProps) {
   const [text, setText] = React.useState("")
-  // The reason keeps native `required`; its failure shows "입력 필요" below the field, never the browser bubble.
-  const [error, setError] = React.useState("")
-  const reasonId = React.useId()
-  const errorId = `${reasonId}-error`
   return (
     <>
         <DialogHeader><DialogTitle>{title}</DialogTitle></DialogHeader>
@@ -108,13 +138,8 @@ function ConfirmBody({ onOpenChange, title, target, changes, children, confirmLa
           className="grid gap-4"
           onSubmit={event => {
             event.preventDefault()
-            if (pending) return
-            if (reason?.required && !text.trim()) {
-              setError("입력 필요")
-              event.currentTarget.querySelector("textarea")?.focus()
-              return
-            }
-            onConfirm(text.trim())
+            // A required reason that is missing never gets here: the field fails native validation.
+            if (!pending) onConfirm(text.trim())
           }}
         >
           {target && <div className="text-sm [overflow-wrap:anywhere]"><span className="text-muted-foreground">대상 </span><span className="font-medium">{target}</span></div>}
@@ -139,25 +164,7 @@ function ConfirmBody({ onOpenChange, title, target, changes, children, confirmLa
             </div>
           )}
           {children}
-          {reason && (
-            <div className="grid gap-1.5">
-              <Label htmlFor={reasonId}>{reason.label ?? "사유"}</Label>
-              <Textarea
-                id={reasonId}
-                value={text}
-                onChange={event => { setText(event.target.value); if (error && event.target.value.trim()) setError("") }}
-                onInvalid={ownInvalid(setError)}
-                data-own-validity=""
-                required={reason.required}
-                aria-invalid={!!error}
-                aria-describedby={error ? errorId : undefined}
-                maxLength={reason.maxLength ?? 500}
-                rows={3}
-                className="user-invalid:border-fail"
-              />
-              {error && <p id={errorId} className="flex items-center gap-1 text-xs font-medium text-fail"><AlertCircle className="size-3.5 shrink-0" aria-hidden="true" />{error}</p>}
-            </div>
-          )}
+          {reason && <ReasonField value={text} onChange={setText} label={reason.label} required={reason.required} maxLength={reason.maxLength} />}
           <DialogFooter>
             <Button type="button" variant="outline" disabled={pending} onClick={() => onOpenChange(false)} autoFocus={tone === "destructive"}>취소</Button>
             <Button type="submit" variant={tone === "destructive" ? "destructive" : "default"} loading={pending}>{confirmLabel}</Button>

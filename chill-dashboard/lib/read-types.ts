@@ -134,7 +134,10 @@ export type OperatingPowerSeries = {from:string;to:string;bucketNanos:WireIntege
 // internal/serving/httpapi/profiles.go: the latest profile per measured condition and the measurements that contribute none.
 // source is a Go types.NamespacedName, encoded without JSON tags.
 export type CatalogIssue = {source:{Namespace:string;Name:string};code:string;reason:string}
-export type ProfilesView = {configVersion:string;profiles:(Omit<SchedulerProfile,"batches">&{batches:Omit<NonNullable<SchedulerProfile["batches"]>[number],"durationNanos">[]|null})[]|null;insufficiencies:CatalogIssue[]|null;page?:PageInfo;filters?:{models:string[];deviceClasses:string[];nodes?:string[];powerModes?:string[];paths?:string[];statuses?:string[]}}
+// The preparation of each profile the scheduler can place (internal/serving/kube PreparationSummary over servingstate.PrepareSpec);
+// keyed by profile ID, the whole map on every page, absent under view=summary.
+export type ProfilePreparation = {name:string;instance:{id:string;node:NodeRef;maxBatch:number};memoryBytes:WireInteger}
+export type ProfilesView = {configVersion:string;profiles:(Omit<SchedulerProfile,"batches">&{batches:Omit<NonNullable<SchedulerProfile["batches"]>[number],"durationNanos">[]|null})[]|null;insufficiencies:CatalogIssue[]|null;preparations?:Record<string,ProfilePreparation>|null;page?:PageInfo;filters?:{models:string[];deviceClasses:string[];nodes?:string[];powerModes?:string[];paths?:string[];statuses?:string[]}}
 // BatchEnergyOptimization as served by GET/POST/DELETE /api/v1/namespaces/{ns}/batch-energy-optimizations.
 export type MeasurementOperatingPoints = {utilizations:number[];sparseMeanGapMilliseconds:number;phaseDurationSeconds:number;postLoadDurationSeconds:number;requestLifetimeSeconds:number;deliveryMarginMilliseconds:number;framedDecodedRequestUpperBytes:number}
 export type MeasurementProtocol = {warmupIterations?:number;dataset?:string}

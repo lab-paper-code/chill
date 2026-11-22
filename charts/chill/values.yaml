@@ -614,6 +614,8 @@ dashboard:
   caSecretKey: ca.crt
   queryTimeoutMilliseconds: 10000
   mutationTimeoutMilliseconds: 60000
+  # Manual scheduler operations block until they end; keep at or above server operationTimeout.
+  operationTimeoutMilliseconds: 1800000
   inferTimeoutMilliseconds: 129000
   maxRequestBytes: 8388608
   pageSize: 50

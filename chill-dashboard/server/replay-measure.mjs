@@ -310,7 +310,12 @@ export function activeMeasurements(capture, epoch) {
         && (!q.get('status') || row.assessment.displayStatus === q.get('status')) && (!q.get('q') || row.id.includes(q.get('q'))))
       const offset = Number(q.get('offset')) || 0, limit = Math.min(50, Number(q.get('limit')) || 25), page = selected.slice(offset, offset + limit)
       const names = new Set(overlay.keys())
-      return { ...base, insufficiencies: (base.insufficiencies ?? []).filter(row => !names.has(row.source?.Name)), preparations: {},
+      // The full form carries the whole preparation map (one per usable profile, none for a partial one); view=summary drops it, as cmd/chill-query.
+      const preparations = Object.fromEntries(profiles.filter(p => !p.partial).map(p => {
+        const name = `serve-${hash(p.profile).slice(0, 12)}`, batch = Math.max(...p.measured)
+        return [p.profile, { name, instance: { id: name, node: { name: p.node, uid: p.condition.nodeUID }, maxBatch: batch }, memoryBytes: Math.round(perf(p.id, batch).memory) }]
+      }))
+      return { ...base, insufficiencies: (base.insufficiencies ?? []).filter(row => !names.has(row.source?.Name)), ...(q.get('view') === 'summary' ? {} : { preparations }),
         profiles: page.map(({ facets: _facets, ...row }) => row),
         page: { offset, limit, total: selected.length, ...(offset + limit < selected.length ? { nextOffset: offset + limit } : {}) },
         filters: Object.fromEntries([...Object.entries(filters).map(([key, facet]) => [key, [...new Set(all.map(row => row.facets[facet]))].sort()]), ['statuses', [...new Set(all.map(row => row.assessment.displayStatus))].sort()]]) }

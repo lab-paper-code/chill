@@ -94,7 +94,8 @@ const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(
         aria-busy={loading || undefined}
         aria-describedby={blocked ? cn(describedBy, reasonId) : describedBy}
         onClick={blocked ? (event) => event.preventDefault() : onClick}
-        className={buttonClassName({ variant, size, className })}
+        // Blocked, the button sits in the tooltip wrapper: it grows to the wrapper, which takes the slot the button would have.
+        className={buttonClassName({ variant, size, className: blocked ? cn("grow", className) : className })}
         {...props}
       >
         {loading ? <Loader2 className="animate-spin" aria-hidden="true" /> : iconLeft}

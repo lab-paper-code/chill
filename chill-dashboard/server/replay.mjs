@@ -279,6 +279,39 @@ function get(scene, path, url, now) {
   return item ? [200, item] : undefined
 }
 
+// Manual operation bodies: the fields servingstate.DecodeManualOperation allows per kind (others are 400 InvalidBody),
+// then two deterministic refusals of ExecuteManual: power on a node holding an instance in the scene's pools, and
+// prepare of a profile measured in another power mode than the node's in the scene.
+const OPERATION_FIELDS = { prepare: ['workloadUID', 'profileID', 'node', 'maxBatch'], remove: ['workloadUID', 'node', 'instance'], route: ['workloadUID', 'weights'],
+  unroute: ['workloadUID'], release: ['workloadUID'], reset: ['workloadUIDs', 'scope'], power: ['node', 'powerMode'] }
+function operationRefusal(scene, body, now) {
+  const fields = OPERATION_FIELDS[body?.kind]
+  if (!fields || Array.isArray(body)) return error(400, 'InvalidBody', 'kind must be prepare, remove, route, unroute, release, reset or power')
+  const extra = Object.keys(body).find(key => !['kind', 'reason', ...fields].includes(key))
+  if (extra) return error(400, 'InvalidBody', `${extra} is not valid for ${body.kind}`)
+  if (typeof body.reason !== 'string' || !body.reason.trim()) return error(400, 'InvalidBody', 'reason is required')
+  if (body.kind === 'reset') return (body.workloadUIDs === undefined) === (body.scope === undefined) || (body.scope !== undefined && body.scope !== 'all-non-autonomous') || (body.workloadUIDs !== undefined && !body.workloadUIDs?.length)
+    ? error(400, 'InvalidInput', 'reset requires workloadUIDs or scope all-non-autonomous, exclusively') : undefined
+  if (!body.workloadUID && body.kind !== 'power') return error(400, 'InvalidInput', 'workloadUID must name a current Workload')
+  if (!fields.includes('node')) return undefined
+  const node = body.node
+  if (!node?.name || !node?.uid) return error(400, 'InvalidInput', 'node name and uid are required')
+  const read = target => { const url = new URL(`https://replay/api/${target}`), [, value] = answer(scene, url.pathname.slice('/api/'.length), url, now); return typeof value === 'string' ? parseSchedulerJSON(value) : value }
+  if (body.kind === 'power') {
+    const pools = read('v1/pools')
+    const instances = [...(pools?.workloads ?? []).flatMap(pool => pool.instances ?? []), ...(pools?.measurement ?? []).flatMap(item => item.instances ?? [])]
+    if (instances.some(instance => instance.node.uid === node.uid)) return error(409, 'OperationConflict', 'power requires a Node without serving instances')
+  }
+  if (body.kind === 'prepare') {
+    const view = read(`v1/scheduler/profiles?profile=${encodeURIComponent(body.profileID ?? '')}&limit=1`)
+    const profile = view?.profiles?.[0], preparation = view?.preparations?.[body.profileID]
+    if (!profile || preparation?.instance.node.uid !== node.uid) return error(400, 'InvalidInput', 'profileID must name a prepared profile of the Node')
+    const mode = capture.frames.find(frame => frame.type === 'snapshot')?.nodes.find(item => item.uid === node.uid)?.powerMode
+    if (profile.condition.powerMode !== mode) return error(409, 'OperationConflict', `the Node is in power mode ${mode}, the profile was measured in ${profile.condition.powerMode}`)
+  }
+  return undefined
+}
+
 // Real-shape answers for every mutation the dashboard relay allows.
 async function mutate(scene, req, path, url) {
   const q = url.searchParams, own = state[scene], now = Date.now(), act = scene === 'active'
@@ -307,11 +340,14 @@ async function mutate(scene, req, path, url) {
     return [200, change, { ETag: `"${own.etag}"` }]
   }
   if (path === 'v1/scheduler/operations' && req.method === 'POST') {
-    if (!body?.kind || !body?.node?.name) return error(400, 'InvalidBody', 'manual operation kind and node are required')
-    const node = { name: body.node.name, uid: body.node.uid ?? '' }, empty = at => ({ at: iso(at), node, powerMode: '', instances: [], native: {}, pods: [], states: [] })
-    return [200, { operation: { id: `manual/${body.kind}/${node.name}/${iso(now)}`, kind: body.kind, node, ...(body.instance ? { instance: body.instance } : {}), policyInstances: [], workloadUIDs: body.workloadUIDs ?? (body.workloadUID ? [body.workloadUID] : []),
-      ...(body.workloadUID ? { workloadUID: body.workloadUID } : {}), reason: body.reason ?? '', actorUsername: 'replay-operator', actorUID: 'replay-operator-uid', expectedSeconds: null, expectedSource: null },
-    before: empty(now), actual: empty(now + 1200), startedAt: iso(now), endedAt: iso(now + 1200), status: 'complete', progress: [`${body.kind} requested`, `${body.kind} complete`] }]
+    const refusal = operationRefusal(scene, body, now)
+    if (refusal) return refusal
+    // The server answers when the operation ends; a short wait shows the locked dialog.
+    await new Promise(resolve => setTimeout(resolve, 1200))
+    const node = { name: body.node?.name ?? '', uid: body.node?.uid ?? '' }, empty = at => ({ at: iso(at), node, powerMode: '', instances: [], native: {}, pods: [], states: [] })
+    return [200, { operation: { id: `manual-${body.kind}:${randomUUID()}`, kind: body.kind, node, ...(body.instance ? { instance: body.instance } : {}), ...(body.powerMode ? { powerMode: body.powerMode } : {}), policyInstances: [], workloadUIDs: body.workloadUIDs ?? (body.workloadUID ? [body.workloadUID] : []),
+      ...(body.workloadUID ? { workloadUID: body.workloadUID } : {}), reason: body.reason, actorUsername: 'replay-operator', actorUID: 'replay-operator-uid', expectedSeconds: null, expectedSource: null },
+    before: empty(now), actual: empty(Date.now()), startedAt: iso(now), endedAt: iso(Date.now()), status: 'complete', progress: [`${body.kind} requested`, `${body.kind} complete`] }]
   }
   // Catalog kinds.
   const kind = /^v1\/(workloads|models|preprocessors|datasets)(?:\/([^/]+))?$/.exec(path)

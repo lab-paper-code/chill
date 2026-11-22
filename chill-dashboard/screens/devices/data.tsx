@@ -1,11 +1,13 @@
 "use client"
 
 import * as React from "react"
+import { useQuery } from "@tanstack/react-query"
 import { TIME_PRESETS, TimeSeries, useNow, type Series, type TimeRangeValue } from "@/components/kit"
 import { useChillQuery, useSession } from "@/lib/client"
+import { ApiError, decodeResponse, relay, warmingDelay, warmingRetry } from "@/lib/client-transport"
 import { chartRows, measurementHolds } from "@/lib/devices-view"
 import { mergePowerSeries, parsePowerSeriesJSON, powerSeriesPath, type PowerPoint } from "@/lib/power-series"
-import type { OperatingPower, OperatingPowerSeries, PoolsView, RunsView, SchedulerSettings } from "@/lib/read-types"
+import type { OperatingPower, OperatingPowerSeries, PoolsView, ProfilesView, RunsView, SchedulerSettings } from "@/lib/read-types"
 import { deviceRows } from "@/lib/resources-data"
 import { parseSchedulerJSON } from "@/lib/scheduler"
 import { useLive } from "@/lib/use-live"
@@ -39,6 +41,23 @@ export function useDevices() {
   const holds = React.useMemo(() => measurementHolds(measuringKey ? measuringKey.split(",") : [], state.snapshot?.reservations ?? [], runs.data?.runs ?? []),
     [measuringKey, state.snapshot?.reservations, runs.data])
   return { state, inventory, pools, settings, etag, rows, excluded, holds, runs }
+}
+
+/** Every profile measured on one device with the preparations (the full form; view=summary drops them), read page by page. */
+export function useNodeProfiles(node: string, enabled: boolean) {
+  const { token } = useSession()
+  const path = `v1/scheduler/profiles?${new URLSearchParams({ node })}`
+  return useQuery<ProfilesView, ApiError>({ queryKey: ["chill", path, "pages"], enabled: !!token && enabled, retry: warmingRetry, retryDelay: warmingDelay, queryFn: async ({ signal }) => {
+    const profiles: NonNullable<ProfilesView["profiles"]> = []
+    for (let offset = 0; ;) {
+      const response = await relay(`${path}&${new URLSearchParams({ limit: "50", offset: String(offset) })}`, token, signal)
+      const page = decodeResponse(response.body, parseSchedulerJSON) as ProfilesView
+      profiles.push(...page.profiles ?? [])
+      if (page.page?.nextOffset === undefined) return { ...page, profiles }
+      if (page.page.nextOffset <= offset) throw new ApiError(0, "프로파일 페이지가 전진하지 않습니다", null)
+      offset = page.page.nextOffset
+    }
+  } })
 }
 
 const LIVE_REACH_MS = 60_000

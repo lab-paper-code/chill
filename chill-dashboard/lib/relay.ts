@@ -160,7 +160,8 @@ export function relayPlan(method: string, segments: string[], search: string, co
   if (compact && !params.has("view")) params.set("view", "compact")
   const suffix = params.toString()
   // Native inference may consume its entire cap; keep a bounded delivery margin.
-  return { path: `/api/${route}${suffix ? `?${suffix}` : ""}`, kind, timeoutMs: kind === "infer" ? config.inferTimeoutMs + config.queryTimeoutMs : kind === "mutation" ? config.mutationTimeoutMs : config.queryTimeoutMs, bodyAllowed: method === "POST" || method === "PUT" }
+  // A manual scheduler operation blocks until it ends, so it gets its own long cap.
+  return { path: `/api/${route}${suffix ? `?${suffix}` : ""}`, kind, timeoutMs: kind === "infer" ? config.inferTimeoutMs + config.queryTimeoutMs : kind === "mutation" ? (route === "v1/scheduler/operations" ? config.operationTimeoutMs : config.mutationTimeoutMs) : config.queryTimeoutMs, bodyAllowed: method === "POST" || method === "PUT" }
 }
 
 export async function boundedBody(stream: ReadableStream<Uint8Array> | null, limit: number, signal: AbortSignal): Promise<Buffer> {

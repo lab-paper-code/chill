@@ -10,16 +10,21 @@ import { Label } from "@/components/ui/label"
 import { Switch } from "@/components/ui/switch"
 import { useChillMutation, useChillQuery } from "@/lib/client"
 import type { WorkloadView } from "@/lib/domain"
+import { DASH } from "@/lib/format"
+import { belongsToPool } from "@/lib/live-display"
 import type { SchedulerSettings } from "@/lib/read-types"
 import { parseSchedulerJSON, stringifySchedulerJSON } from "@/lib/scheduler"
+import { operationLabel } from "@/lib/scheduler-actions"
+import { failureToast, resetBody } from "@/lib/scheduler-operations"
 import { writableSettingKeys } from "@/lib/scheduler-settings"
 import { admissionStatus, autonomyEnabled, errorCodeLabel, serviceReadiness, sloVerdict } from "@/lib/status-labels"
 import { useLive } from "@/lib/use-live"
+import { useSchedulerOperation } from "@/lib/use-scheduler-operation"
 import { ServiceDefinitionTab } from "./detail-definition"
 import { ServiceRequestsTab } from "./detail-requests"
 import { ServiceStatusTab } from "./detail-status"
 import { ServiceTestTab } from "./detail-test"
-import { failureToast } from "./routing-dialog"
+import { routingLabel } from "./routing-dialog"
 
 const tabs = [{ value: "overview", label: "현황" }, { value: "requests", label: "요청" }, { value: "definition", label: "정의" }, { value: "test", label: "테스트" }]
 const archivedTabs = tabs.slice(1, 3)
@@ -43,11 +48,14 @@ export function ServiceDetailScreen({ name }: { name: string }) {
   const etag = React.useRef<string | null>(null)
   const settings = useChillQuery<SchedulerSettings>("v1/scheduler/settings", { decoder: parseSchedulerJSON, onResponse: response => { etag.current = response.etag ?? null } })
   const mutation = useChillMutation()
+  const operation = useSchedulerOperation()
   const [autonomy, setAutonomy] = React.useState<{ next: boolean; base: SchedulerSettings; version: string } | null>(null)
   const [deleting, setDeleting] = React.useState(false)
+  const [resetting, setResetting] = React.useState(false)
   const [raw, setRaw] = React.useState(false)
   // Readiness is the registration's state; a missed live latency window is the operating problem 개요 shows, added beside it.
-  const latestLive = useLive().state.metrics.at(-1)
+  const live = useLive().state
+  const latestLive = live.metrics.at(-1)
 
   if (gone && urlUID) {
     const props = { name, uid: urlUID, workload: undefined }
@@ -109,6 +117,9 @@ export function ServiceDetailScreen({ name }: { name: string }) {
   }
 
   const editable = !!current && !wrongUID
+  const busy = mutation.isPending || operation.pending
+  // The same instances as 현황's 배치 table.
+  const instances = current && live.snapshot ? live.snapshot.instances.filter(row => belongsToPool(row, current) && !row.stopped).length : null
   return (
     <Page>
       <PageHeader
@@ -131,7 +142,8 @@ export function ServiceDetailScreen({ name }: { name: string }) {
         </>}
         more={[
           { label: "원본 보기", disabled: !workload, onSelect: () => setRaw(true) },
-          { label: "삭제", destructive: true, disabled: !editable || mutation.isPending, onSelect: () => setDeleting(true) },
+          { label: operationLabel("reset"), destructive: true, disabled: !editable || busy, onSelect: () => setResetting(true) },
+          { label: "삭제", destructive: true, disabled: !editable || busy, onSelect: () => setDeleting(true) },
         ]}
       />
       {wrongUID && (
@@ -157,6 +169,15 @@ export function ServiceDetailScreen({ name }: { name: string }) {
         title={autonomy?.next ? "자동 제어 켜기" : "자동 제어 끄기"} target={name} confirmLabel="적용" pending={mutation.isPending}
         changes={autonomy ? [{ label: "자동 제어", before: autonomyEnabled(autonomy.base.autonomousWorkloads?.includes(current ?? "") ?? false).label, after: autonomyEnabled(autonomy.next).label }] : []}
         onConfirm={applyAutonomy}
+      />
+      <ConfirmDialog
+        open={resetting} onOpenChange={setResetting} title={operationLabel("reset")} target={name} tone="destructive" confirmLabel="초기화" reason={{ required: true }} pending={operation.pending}
+        changes={[
+          { label: "자동 제어", before: autonomyEnabled(settings.data ? autonomous : null).label, after: autonomyEnabled(false).label },
+          { label: "인스턴스", before: instances == null ? DASH : `${instances}개`, after: "0개" },
+          { label: "분배", before: settings.data ? routingLabel(settings.data.staticRouting?.[current ?? ""]) : DASH, after: "없음" },
+        ]}
+        onConfirm={reason => { if (current) operation.run(resetBody(current, reason), () => setResetting(false)) }}
       />
       <ConfirmDialog open={deleting} onOpenChange={setDeleting} title="서비스 삭제" target={name} tone="destructive" confirmLabel="삭제" pending={mutation.isPending} onConfirm={remove}>
         새 요청 접수를 멈추고 배치를 정리함. 요청과 정의 기록은 남음.

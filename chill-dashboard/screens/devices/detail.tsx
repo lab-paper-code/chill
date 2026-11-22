@@ -5,7 +5,7 @@ import Link from "next/link"
 import { useSearchParams } from "next/navigation"
 import {
   Button, ConfirmDialog, DataTable, EmptyState, Fields, Page, PageHeader, PageTabs, QueryBoundary, RawDialog, Section,
-  StatRow, StatTile, StatusBadge, StatusDot, TimeRange, buttonClassName, useTimeRangeParam, useToast, type Column, type TimeRangeValue,
+  StatRow, StatTile, StatusBadge, StatusDot, TimeRange, buttonClassName, useTimeRangeParam, useToast, type BoundaryQuery, type Column, type TimeRangeValue,
 } from "@/components/kit"
 import { useChillMutation, useChillQuery, useSession } from "@/lib/client"
 import { actuatorText, deviceRole, energyParts, quantityBytes, readiness, runRequest, type MeasurementHold } from "@/lib/devices-view"
@@ -18,9 +18,12 @@ import { requestHref } from "@/lib/measurement-request"
 import type { LiveState } from "@/lib/live"
 import { deviceInstances, type DeviceRow } from "@/lib/resources-data"
 import { stringifySchedulerJSON } from "@/lib/scheduler"
+import { operationLabel } from "@/lib/scheduler-actions"
+import { powerBlock, removeBlock, selectableModes } from "@/lib/scheduler-operations"
 import { writableSettingKeys } from "@/lib/scheduler-settings"
 import type { StatusInfo } from "@/lib/status-labels"
 import { PowerChart, useDevices, usePower } from "./data"
+import { PowerDialog, PrepareDialog, RemoveDialog } from "./operations"
 
 const HOUR = 3_600_000
 const RECENT: TimeRangeValue = { preset: "15m" }
@@ -31,6 +34,7 @@ export function DeviceDetailScreen({ name }: { name: string }) {
   const { state, inventory, rows, excluded, settings, etag, holds, runs } = useDevices()
   const tab = useSearchParams().get("tab") ?? "overview"
   const [raw, setRaw] = React.useState(false)
+  const [power, setPower] = React.useState(false)
   const row = rows.find(item => item.name === name)
 
   if (!row) {
@@ -46,12 +50,14 @@ export function DeviceDetailScreen({ name }: { name: string }) {
   const role = deviceRole(row.roles, excluded.has(row.name))
   const cls = row.classes[0]
   const ready = readiness(row.ready)
+  const modes = selectableModes(cls, row.powerMode)
+  const powerBlocked = powerBlock(row.instances.length, modes)
   return (
     <Page>
       <PageHeader
         title={row.name} status={ready ?? undefined} badges={role && <StatusBadge status={role} />}
         actions={<PlanAction name={row.name} services={row.services} excluded={excluded.has(row.name)} settings={settings.data} etag={etag} fetching={settings.isFetching} refetch={() => void settings.refetch()} />}
-        more={[{ label: "원본 보기", onSelect: () => setRaw(true) }]}
+        more={[{ label: operationLabel("power"), onSelect: () => setPower(true), disabled: !!powerBlocked, disabledReason: powerBlocked }, { label: "원본 보기", onSelect: () => setRaw(true) }]}
       />
       <StatRow columns={3}>
         <StatTile label="현재 전력" value={row.watts == null ? null : wattsNumber(row.watts)} unit="W" reason={state.metrics.length ? "전력 미관측" : "실시간 수신 대기"} />
@@ -60,11 +66,12 @@ export function DeviceDetailScreen({ name }: { name: string }) {
       </StatRow>
       {holds.has(row.name) && <MeasurementHoldSection hold={holds.get(row.name)!} runsFailed={!!runs.error} />}
       <PageTabs param="tab" defaultValue="overview" tabs={tabs} />
-      {tab === "power" ? <PowerTab row={row} /> : tab === "spec" ? <SpecTab row={row} cls={cls} /> : <OverviewTab row={row} state={state} />}
+      {tab === "power" ? <PowerTab row={row} /> : tab === "spec" ? <SpecTab row={row} cls={cls} /> : <OverviewTab row={row} state={state} settings={settings} />}
       <RawDialog
         open={raw} onOpenChange={setRaw} filename={`device-${row.name}`}
         value={{ deviceClass: cls ?? null, node: state.snapshot?.nodes.find(node => node.uid === row.uid) ?? null, instances: row.poolInstances }}
       />
+      <PowerDialog open={power} onOpenChange={setPower} device={row} current={row.powerMode} modes={modes} />
     </Page>
   )
 }
@@ -89,7 +96,7 @@ function MeasurementHoldSection({ hold, runsFailed }: { hold: MeasurementHold; r
   )
 }
 
-type InstanceRow = { key: string; service: WorkloadRef | null; status: StatusInfo | null; share: number | undefined; running: number | undefined; waiting: number | undefined }
+type InstanceRow = { key: string; instance: string; service: WorkloadRef | null; status: StatusInfo | null; share: number | undefined; running: number | undefined; waiting: number | undefined }
 
 function instanceStatus(ready: boolean | null, stopped: boolean | null): StatusInfo | null {
   if (stopped) return { label: "중지", tone: "idle" }
@@ -113,19 +120,32 @@ const instanceColumns: Column<InstanceRow>[] = [
   { key: "waiting", header: "대기", numeric: true, cell: row => row.waiting == null ? null : formatNumber(row.waiting), sortValue: row => row.waiting, missingReason: "관측 없음" },
 ]
 
-function OverviewTab({ row, state }: { row: DeviceRow; state: LiveState }) {
+function OverviewTab({ row, state, settings }: { row: DeviceRow; state: LiveState; settings: BoundaryQuery<SchedulerSettings> }) {
   const power = usePower(RECENT)
   const values = React.useCallback((point: PowerPoint) => ({ w: point.nodes[row.uid] ?? null }), [row.uid])
-  const instances: InstanceRow[] = deviceInstances(row, state).flatMap(instance => {
+  const [preparing, setPreparing] = React.useState(false)
+  const [removing, setRemoving] = React.useState<{ instance: string; service: WorkloadRef } | null>(null)
+  const [removeOpen, setRemoveOpen] = React.useState(false)
+  const placed = deviceInstances(row, state)
+  const used = new Set(placed.flatMap(instance => instance.live?.profileID ?? instance.pool?.profile ?? []))
+  const autonomous = settings.data ? settings.data.autonomousWorkloads ?? [] : undefined
+  const instances: InstanceRow[] = placed.flatMap(instance => {
     const status = instanceStatus(instance.ready, instance.stopped)
     const services: (WorkloadRef | null)[] = instance.services.length ? instance.services : [null]
     return services.map(service => ({
-      key: `${instance.id}/${service?.uid ?? ""}`, service, status,
+      key: `${instance.id}/${service?.uid ?? ""}`, instance: instance.id, service, status,
       share: service ? routingShare(state.snapshot?.routing[service.uid], instance.id) : undefined,
       running: service ? instance.live?.running[service.uid] ?? instance.pool?.running[service.uid] : undefined,
       waiting: service ? instance.live?.waiting[service.uid] ?? instance.pool?.waiting[service.uid] : undefined,
     }))
   })
+  const removal = (item: InstanceRow) => {
+    const blocked = removeBlock(state.snapshot?.routing, item.instance, item.service?.uid, autonomous, (item.running ?? 0) + (item.waiting ?? 0))
+    return [{
+      label: operationLabel("remove"), destructive: true, disabled: !!blocked, disabledReason: blocked,
+      onSelect: () => { if (item.service) { setRemoving({ instance: item.instance, service: item.service }); setRemoveOpen(true) } },
+    }]
+  }
   return (
     <>
       <Section title="최근 15분 전력" card>
@@ -134,9 +154,12 @@ function OverviewTab({ row, state }: { row: DeviceRow; state: LiveState }) {
         </QueryBoundary>
       </Section>
       <DataTable
-        label="인스턴스" title="인스턴스" rows={instances} rowKey={item => item.key} columns={instanceColumns}
+        label="인스턴스" title="인스턴스" rows={instances} rowKey={item => item.key} columns={instanceColumns} rowActions={removal}
+        actions={<Button size="sm" variant="outline" onClick={() => setPreparing(true)}>{operationLabel("prepare")}</Button>}
         defaultSort={{ key: "service", desc: false }} pageSize={0} empty={<EmptyState title="인스턴스 없음" compact />}
       />
+      <PrepareDialog open={preparing} onOpenChange={setPreparing} device={row} powerMode={row.powerMode} used={used} settings={settings} />
+      <RemoveDialog open={removeOpen} onOpenChange={setRemoveOpen} device={row} target={removing} />
     </>
   )
 }

@@ -44,6 +44,8 @@ spec:
               value: {{ .Values.dashboard.queryTimeoutMilliseconds | toJson | quote }}
             - name: CHILL_MUTATION_TIMEOUT_MS
               value: {{ .Values.dashboard.mutationTimeoutMilliseconds | toJson | quote }}
+            - name: CHILL_OPERATION_TIMEOUT_MS
+              value: {{ .Values.dashboard.operationTimeoutMilliseconds | toJson | quote }}
             - name: CHILL_INFER_TIMEOUT_MS
               value: {{ .Values.dashboard.inferTimeoutMilliseconds | toJson | quote }}
             - name: CHILL_MAX_REQUEST_BYTES
