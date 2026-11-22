@@ -50,6 +50,16 @@ export const actionElapsedNanos = (row: Pick<ActionRow, "phase" | "startedAt" | 
 type Obj = Record<string, unknown>
 const obj = (v: unknown): Obj | undefined => (v !== null && typeof v === "object" && !Array.isArray(v) ? v as Obj : undefined)
 
+/** Who ran a manual operation and why: `actorUsername` and `reason` of the recorded operation. Autonomous actions carry neither. */
+export function actionOrigin(action: Pick<SchedulerActionObservation, "expected">): { actor: string | null; reason: string | null } {
+  const op = obj(action.expected)
+  const text = (v: unknown) => (typeof v === "string" && v ? v : null)
+  return { actor: text(op?.actorUsername), reason: text(op?.reason) }
+}
+
+/** Why 실행자 and 사유 are absent: the lookup is pending, failed, or settled without a matching record. */
+export const originMissingReason = (query: { isError: boolean; isPending: boolean }): string => query.isError ? "조회 실패" : query.isPending ? "조회 중" : "기록 없음"
+
 /** Plan versus observed result of a full action record; empty when the record carries neither. */
 export function planVsActual(action: SchedulerActionObservation & { expectedSeconds?: number | null }): { label: string; plan: string | null; actual: string | null }[] {
   const op = obj(action.expected), result = obj(action.actual)

@@ -71,7 +71,9 @@ Delta/event/metrics/heartbeat는 전역 순번을 증가시킨다.
 Workload는 name/UID/model/definition/SLO, autonomous/admission/pending/readiness를
 구분한다. Instance는 owner/profile/Node, ready/stopped/routable, native running/waiting을
 구분한다. Routing은 실제 가중치다. Pending은 배정 전 큐, waiting은 배정 뒤 native
-queued/deferred다. AssignedUnknown을 실행으로 해석하지 않는다.
+queued/deferred다. AssignedUnknown을 실행으로 해석하지 않는다. Instance identity는
+container 식별을 가진 실행기의 ID이고, container 식별 전의 Pod는 행 없이 그 Node만
+전력 집계의 active Node로 센다.
 
 Decision identity는 원본 decision.at이다. Action identity는 `[id,node.uid,startedAt]`
 JSON tuple이고 expected 시간은 실제 cost/source/statistic/trial 근거와 함께 nullable다.

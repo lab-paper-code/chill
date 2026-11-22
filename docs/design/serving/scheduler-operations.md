@@ -17,6 +17,8 @@ exact prepare/remove는 같은 Node와 profile 조건, exact power는 같은 Nod
 
 각 before/mid/after는 자기 mode와 loaded state의 idle을 쓴다. 정확한 node-state wall baseline, 또는 단일 인스턴스의 같은 Node/mode/meter profile의 정착한 유휴 전력이 exact다. 공존 상태의 exact 비용은 해당 공존 상태를 직접 측정한다.
 
+인스턴스가 하나 이상인 상태의 idle은 위에서 고른 값과 같은 Node, mode의 빈 상태 baseline 가운데 큰 값이다. 모델을 올린 노드는 빈 노드보다 전력을 더 쓰므로 그보다 낮게 저장된 값은 서로 다른 측정 사이의 흔들림이다. 하한을 쓴 idle은 전력값만 바뀌고 원래 값의 source, meter와 불확실성 폭을 유지하며, 원래 근거 뒤에 빈 상태 baseline의 reference를 함께 남긴다. keep과 모든 계획의 before/mid/after가 같은 규칙을 거친다.
+
 defaultIdlePower와 defaultOperationCost는 명시 필수다. 같은 고정 `comparisonPeriodNanos`를 keep과 후보에 적용한다. sample600초를 상수로 고정하지 않는다. 긴 사슬의 완결 operation J와 H 안 baseline/Serving을 구분한다.
 
 signed 차이의 동일 unknown 노출은 상쇄한다. 남은 필수 미지 항은 undecidable이며 keep 충족 시 에너지 선택에서 제외한다. SLO 회복의 순서와 실제 자원, 요청 소유와 drain, reserve 보호는 유지한다.

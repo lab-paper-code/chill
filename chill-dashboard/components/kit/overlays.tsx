@@ -6,7 +6,7 @@ import { cn } from "@/lib/utils"
 import { stringifySchedulerJSON } from "@/lib/scheduler"
 import { Drawer, DrawerContent, DrawerFooter, DrawerHeader, DrawerTitle } from "@/components/custom/blocks/Drawer"
 import { Dialog as Modal, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/custom/blocks/DialogBlock"
-import { ownInvalid } from "@/components/custom/blocks/validity"
+import { ownInvalid, validityMessage } from "@/components/custom/blocks/validity"
 import Button from "@/components/custom/blocks/Button"
 import { CopyButton } from "@/components/custom/blocks/CopyButtonBlock"
 import { Label } from "@/components/ui/label"
@@ -96,7 +96,9 @@ export function ConfirmDialog(props: ConfirmProps) {
 }
 /**
  * The labelled reason of a change. Native `required` stays (spaces alone count as missing); a failure shows
- * "입력 필요" under the field, never the browser bubble. ConfirmDialog's `reason` and form dialogs use it.
+ * "입력 필요" under the field, never the browser bubble. The message appears when the field is left invalid
+ * (or a native submit fails) and is the field's description only then. ConfirmDialog's `reason` and form
+ * dialogs use it.
  */
 export function ReasonField({ value, onChange, label = "사유", required = false, maxLength = 500, disabled }: {
   value: string; onChange: (value: string) => void
@@ -113,6 +115,7 @@ export function ReasonField({ value, onChange, label = "사유", required = fals
       <Textarea
         ref={ref} id={id} value={value}
         onChange={event => { onChange(event.target.value); if (error && event.target.value.trim()) setError("") }}
+        onBlur={event => setError(event.currentTarget.validity.valid ? "" : validityMessage(event.currentTarget))}
         onInvalid={ownInvalid(setError)}
         data-own-validity=""
         required={required}
@@ -123,7 +126,8 @@ export function ReasonField({ value, onChange, label = "사유", required = fals
         disabled={disabled}
         className="user-invalid:border-fail"
       />
-      {error && <p id={errorId} className="flex items-center gap-1 text-xs font-medium text-fail"><AlertCircle className="size-3.5 shrink-0" aria-hidden="true" />{error}</p>}
+      {/* Mounted before the text appears: a changed polite live region is announced, a newly added one is not reliably. A required field keeps the line so the error never shifts the buttons between mousedown and click. */}
+      <p id={errorId} role="status" className={cn("flex items-center gap-1 text-xs font-medium text-fail", required ? "min-h-4" : "empty:hidden")}>{error && <><AlertCircle className="size-3.5 shrink-0" aria-hidden="true" />{error}</>}</p>
     </div>
   )
 }

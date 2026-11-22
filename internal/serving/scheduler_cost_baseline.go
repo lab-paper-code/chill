@@ -40,7 +40,25 @@ func selectIdleMeasurements(baselines []NodeBaseline, node SchedulerNode, state 
 	return unloaded, selected, selectedRank
 }
 
+// schedulerBaseline is the idle watts of a node state, for keep and for every
+// plan phase alike. A node with instances loaded draws no less than the same
+// node and power mode unloaded, so a lower loaded value is drift between
+// measurements: the unloaded baseline is its floor. Only the watts change:
+// the replaced value keeps its source, meter and uncertainty reference, so
+// the bound stays that of the measured value, and the unloaded row is named
+// after its references.
 func schedulerBaseline(settings SchedulerSettings, baselines []NodeBaseline, node SchedulerNode, instances []SchedulerInstance, options []SchedulerOption) (float64, string, IdlePowerProvenance, []string) {
+	unloaded, watts, meter, provenance, assumptions := schedulerMeasuredIdle(settings, baselines, node, instances, options)
+	if unloaded == nil || watts >= unloaded.Watts {
+		return watts, meter, provenance, assumptions
+	}
+	provenance.Watts = unloaded.Watts
+	provenance.References = appendUnique(provenance.References, unloaded.ID)
+	return unloaded.Watts, meter, provenance,
+		append(assumptions, "loaded idle measured below the unloaded baseline of the same node and power mode; unloaded baseline used as its floor")
+}
+
+func schedulerMeasuredIdle(settings SchedulerSettings, baselines []NodeBaseline, node SchedulerNode, instances []SchedulerInstance, options []SchedulerOption) (*NodeBaseline, float64, string, IdlePowerProvenance, []string) {
 	identities := schedulerMeasurementIdentities(SchedulerSnapshot{Baselines: baselines, Instances: instances, Options: options}, nil)
 	state := make([]string, 0, len(instances))
 	meter := ""
@@ -54,7 +72,7 @@ func schedulerBaseline(settings SchedulerSettings, baselines []NodeBaseline, nod
 	unloaded, selected, rank := selectIdleMeasurements(baselines, node, state, meter, identities, classes)
 	if selected != nil && rank == 0 {
 		provenance := IdlePowerProvenance{Source: operationSourceExact, Watts: selected.Watts, References: []string{selected.ID}}
-		return selected.Watts, selected.Meter, provenance, nil
+		return unloaded, selected.Watts, selected.Meter, provenance, nil
 	}
 	if len(instances) == 1 {
 		i := instances[0]
@@ -62,13 +80,13 @@ func schedulerBaseline(settings SchedulerSettings, baselines []NodeBaseline, nod
 			i.IdleMeter != "" && i.IdleScope == schedulerNodeWallScope {
 			if idle, ok := profileIdleWatts(p); ok {
 				provenance := IdlePowerProvenance{Source: operationSourceExact, Watts: idle, References: []string{p.ID}}
-				return provenance.Watts, i.IdleMeter, provenance, nil
+				return unloaded, provenance.Watts, i.IdleMeter, provenance, nil
 			}
 		}
 	}
 	if unloaded != nil {
 		if provenance, ok := reconstructIdlePower(unloaded, instances, node.PowerMode, options); ok {
-			return provenance.Watts, unloaded.Meter, provenance,
+			return unloaded, provenance.Watts, unloaded.Meter, provenance,
 				[]string{"derived unloaded baseline plus measured per-instance idle increments; coexistence interaction unmeasured"}
 		}
 	}
@@ -78,13 +96,13 @@ func schedulerBaseline(settings SchedulerSettings, baselines []NodeBaseline, nod
 			scope = "estimate:" + node.Node.UID + ":" + selected.Meter
 		}
 		provenance := IdlePowerProvenance{Source: measurementSource(rank), Watts: selected.Watts, References: []string{selected.ID}}
-		return selected.Watts, scope, provenance,
+		return unloaded, selected.Watts, scope, provenance,
 			[]string{"nearest idle measurement transferred to target cell; not an exact target measurement"}
 	}
 	fallback := settings.DefaultIdlePower
 	watts := fallback.NodeWatts + float64(len(instances))*fallback.PerInstanceWatts
 	provenance := IdlePowerProvenance{Source: operationSourceDefault, Watts: watts}
-	return watts, "default:" + node.Node.UID, provenance,
+	return unloaded, watts, "default:" + node.Node.UID, provenance,
 		[]string{"configured idle-power estimate replaces absent or incompatible baseline measurement; not measured"}
 }
 

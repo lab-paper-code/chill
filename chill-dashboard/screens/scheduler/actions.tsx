@@ -9,7 +9,7 @@ import { actionProgress } from "@/lib/live-display"
 import { isLiveActionActive, liveActionKey, type LiveAction, type LiveEvent, type LiveReservation } from "@/lib/live"
 import { parseSchedulerJSON } from "@/lib/scheduler"
 import { schedulerRecordMatches, schedulerRecordPath, schedulerRecordRef } from "@/lib/scheduler-history"
-import { actionElapsedNanos, actionErrorLabel, actionKindLabel, clusterRow, groupActions, phaseStatus, planVsActual, reservationText, type ActionRow } from "@/lib/scheduler-actions"
+import { actionElapsedNanos, actionErrorLabel, actionKindLabel, actionOrigin, clusterRow, groupActions, originMissingReason, phaseStatus, planVsActual, reservationText, type ActionRow } from "@/lib/scheduler-actions"
 import { formatDetailTime, formatDurationNanos } from "@/lib/format"
 import type { SchedulerObservation, SchedulerObservationSummaryPage } from "@/lib/read-types"
 import {
@@ -170,6 +170,8 @@ function ActionDrawer({ row, page, onClose, onRaw }: { row: ActionRow; page: Sch
   const record = full?.action && schedulerRecordMatches(ref, { at: full.at, offset: full.offset, action: full.action }) ? full.action : null
   const took = actionElapsedNanos(row)
   const compare = record ? planVsActual(record) : []
+  const origin = record ? actionOrigin(record) : null
+  const originReason = originMissingReason(query)
   const names = useServiceNames()
   const services = row.workloads.map(uid => names.get(uid)).filter(Boolean).join(", ")
   return (
@@ -180,6 +182,8 @@ function ActionDrawer({ row, page, onClose, onRaw }: { row: ActionRow; page: Sch
           { label: "서비스", value: services || null, reason: row.workloads.length ? "현재 없는 서비스" : "서비스 없음" },
           { label: "시작", value: formatDetailTime(row.startedAt) },
           { label: "종료", value: took == null ? null : formatDetailTime(row.at), reason: "진행 중" },
+          { label: "실행자", value: origin?.actor ?? null, reason: originReason },
+          { label: "사유", value: origin?.reason ?? null, reason: originReason },
           ...(record?.error ? [{ label: "오류", value: <Hint text={record.error} focusable>{actionErrorLabel(record.error) ?? "원인 미분류"}</Hint> }] : []),
         ]} />
         <Section title="계획과 실제">

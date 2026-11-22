@@ -77,6 +77,46 @@ func TestIdleStartsNoPrepareThatDoesNotRepay(t *testing.T) {
 	}
 }
 
+// A node with an instance loaded idles no lower than the same node and mode
+// unloaded. A loaded-state row measured below the unloaded one is drift
+// between two measurements (control418: 63.21 against 63.75 W), so at zero
+// load it neither prices the loaded state below empty nor starts a prepare;
+// a loaded row above the unloaded one is used as measured.
+func TestIdleLoadedBaselineIsFlooredAtUnloaded(t *testing.T) {
+	s, snap := schedulerFixture()
+	s.ObservationWindow, s.ControlInterval, s.ComparisonPeriod = time.Minute, 10*time.Second, time.Minute
+	snap.ObservedSince = snap.ObservationEnd.Add(-time.Hour)
+	i := snap.Instances[0]
+	snap.Instances, snap.Routing = nil, map[string]map[string]int32{}
+	snap.Costs = []OperationCost{poolsCost(schedulerActionPrepare, i.Node, "unloaded", schedulerState(i), "fixed")}
+	loaded := snap.Baselines[0]
+	loaded.ID, loaded.State, loaded.Watts = "loaded-n1", []string{schedulerState(i)}, 9
+	loaded.Reference.Key = loaded.ID
+	snap.Baselines = append(snap.Baselines, loaded)
+	watts, _, provenance, _ := schedulerBaseline(s, snap.Baselines, snap.Nodes[0], []SchedulerInstance{i}, snap.Options)
+	if watts != 10 || provenance.Watts != 10 || provenance.Source != operationSourceExact || !slices.Equal(provenance.References, []string{"loaded-n1", "unloaded-n1"}) {
+		t.Fatalf("loaded idle below unloaded not floored: %g %+v", watts, provenance)
+	}
+	if d := capacityDecideForTest(t, s, snap); d.Status != SchedulerStatusKeep || d.Target != nil && len(d.Target.Instances) != 0 {
+		t.Fatalf("zero load prepared on drift between measurements: %s %v %+v", d.Status, d.Reasons, d.Target)
+	}
+	// Unloaded 10±2 W, loaded 9±3 W: the true loaded idle can be 12 W against
+	// an empty 8 W. The floored value keeps the loaded row's bound, so the
+	// gain bound against the empty keep covers that 4 W residual over T.
+	snap.Baselines[0].WattsUncertainty, snap.Baselines[1].WattsUncertainty = 2, 3
+	p := capacityPlannerForTest(t, s, snap)
+	choice := capacityChoiceForTest(t, p, map[string]string{i.Node.UID: planKey([]SchedulerInstance{i})})
+	best := p.evaluate(choice, p.routeOf(choice))
+	if bound := p.gainBound(p.evaluate(make([]int, len(p.plans)), 0), best); bound < 4*best.period {
+		t.Fatalf("floored idle hid the loaded row's uncertainty: bound %g over %g s", bound, best.period)
+	}
+	snap.Baselines[1].Watts = 11
+	watts, _, provenance, _ = schedulerBaseline(s, snap.Baselines, snap.Nodes[0], []SchedulerInstance{i}, snap.Options)
+	if watts != 11 || provenance.Source != operationSourceExact || !slices.Equal(provenance.References, []string{"loaded-n1"}) {
+		t.Fatalf("loaded idle above unloaded not used as measured: %g %+v", watts, provenance)
+	}
+}
+
 // An idle Workload beside a loaded one keeps its instance even where removing
 // it would save energy.
 func TestIdleWorkloadBesideLoadedKeepsItsInstance(t *testing.T) {

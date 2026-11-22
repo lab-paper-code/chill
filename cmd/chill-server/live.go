@@ -157,11 +157,16 @@ func (p *livePublisher) runtimeProjection(
 	active := map[string]bool{}
 	routable := make(map[string]map[string]bool, len(physical))
 	for _, i := range physical {
-		present[i.ID] = true
-		routable[i.ID] = i.Routable
 		if i.OwnerWorkloadUID != "" || len(i.Workloads) > 0 {
 			active[i.Node.UID] = true
 		}
+		// A Pod without a container identity is not an executable instance yet;
+		// its Node still counts as active.
+		if i.ID == "" {
+			continue
+		}
+		present[i.ID] = true
+		routable[i.ID] = i.Routable
 		rows = append(rows, live.Instance{
 			ID: i.ID, Node: liveNode(i.Node), OwnerWorkloadUID: i.OwnerWorkloadUID,
 			ProfileID: i.Profile, Ready: i.Ready, Stopped: i.Stopped,

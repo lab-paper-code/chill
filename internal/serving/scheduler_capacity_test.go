@@ -1295,12 +1295,12 @@ func TestCapacityDeterministicBoundsComposeAndCancelSharedEvidence(t *testing.T)
 func TestCapacityBaselineUncertaintyPreservesSignedReconstruction(t *testing.T) {
 	_, snap := schedulerFixture()
 	snap.Baselines[0].WattsUncertainty = 2
-	snap.Instances[0].Profile.Power = schedulerTestPower(8) // negative loaded-minus-unloaded delta
+	snap.Instances[0].Profile.Power = schedulerTestPower(12) // loaded-minus-unloaded delta +2 W
 	instances := []SchedulerInstance{}
 	for count := 0; count <= 2; count++ {
 		watts, _, sources, _ := schedulerBaseline(schedulerEstimateSettingsForTest(), snap.Baselines, snap.Nodes[0], instances, snap.Options)
 		bound := schedulerBaselineUncertainty(snap.Baselines, sources, count)
-		if watts != 10-2*float64(count) || bound.watts != 2*(1-float64(count)) {
+		if watts != 10+2*float64(count) || bound.watts != 2*(1-float64(count)) {
 			t.Fatalf("%d instances: nominal %g bound %+v", count, watts, bound)
 		}
 		instances = append(instances, snap.Instances[0])
@@ -2103,9 +2103,15 @@ func capacityR5Fixture() (SchedulerSettings, SchedulerSnapshot, NodeReference, N
 	return s, snap, genesis3, orangepi
 }
 
-// Idle time does not make a negative-H-gain retirement admissible.
+// Idle time does not make a negative-H-gain retirement admissible. The m4
+// loaded idle (49.80, 2.71 W) sits below the unloaded rows (49.97, 2.73 W), so
+// it is floored there and retiring saves no idle power; a removal drawing more
+// than the idle it displaces then has a negative gain.
 func TestCapacityIdleInstancesWithNegativeGainStay(t *testing.T) {
 	s, snap, genesis3, orangepi := capacityR5Fixture()
+	for k := range snap.Costs {
+		snap.Costs[k].Trials = []OperationTrial{{Duration: time.Second, Joules: 100}}
+	}
 	// Routing-on now assigns these destinations positive κ shares. Leave routing
 	// fixed here to exercise cleanup of instances that genuinely remain unrouted.
 	s.Controls.Routing = false

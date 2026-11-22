@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -207,6 +208,36 @@ func TestLiveRuntimeProjectionIndependentFacts(t *testing.T) {
 	}
 	p.runtimeProjection(states, nil, nil)
 	noProjection(t, sub)
+}
+
+// Pods without a container identity yet (six prepared at once, control418) are
+// not instance rows: two of them would share id "" and the dashboard rejects
+// the delta as a duplicate identity. Their Nodes still count as active.
+func TestLiveRuntimeProjectionSkipsPodsWithoutExecutorIdentity(t *testing.T) {
+	at := time.Now().UTC()
+	p := projectionPublisher(at)
+	defer p.hub.Close()
+	sub, err := p.hub.Subscribe(0, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer sub.Close()
+	_ = nextProjection(t, sub)
+	physical := []serving.InstanceState{
+		{PodUID: "pod-1", OwnerWorkloadUID: "a", Node: serving.NodeReference{UID: "n1"}},
+		{PodUID: "pod-2", OwnerWorkloadUID: "a", Node: serving.NodeReference{UID: "n2"}},
+		{ID: "pod-3/c", PodUID: "pod-3", OwnerWorkloadUID: "a", Node: serving.NodeReference{UID: "n3"}, Ready: true},
+	}
+	p.runtimeProjection(nil, physical, nil)
+	frame := nextProjection(t, sub)
+	if len(frame.Instances) != 1 || frame.Instances[0].ID != "pod-3/c" {
+		t.Fatalf("Pods without executor identity became instance rows: %+v", frame.Instances)
+	}
+	active := slices.Clone(p.active)
+	slices.Sort(active)
+	if !slices.Equal(active, []string{"n1", "n2", "n3"}) {
+		t.Fatalf("preparing Pods' Nodes left the active power scope: %v", active)
+	}
 }
 
 // S2-1: operations do not imply reservation release; only a new snapshot does.

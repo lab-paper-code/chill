@@ -838,16 +838,19 @@ func TestSchedulerCurrentBatchPolicyUsesFrozenNativeSenderContext(t *testing.T) 
 func TestSchedulerDerivedBaselinePreservesMeasuredSignedIdleDelta(t *testing.T) {
 	s, snap := schedulerFixture()
 	s.AutonomousWorkloads = nil
-	snap.Instances[0].Profile.Power = schedulerTestPower(8)
+	snap.Instances[0].Profile.Power = schedulerTestPower(13)
+	other := schedulerTestCPU(snap.Instances[0])
+	other.ID = schedulerTestOther
+	other.Profile.Power = schedulerTestPower(9)
+	snap.Instances = append(snap.Instances, other)
 	keep := SchedulerCandidate{Keep: true, Nodes: snap.Nodes, Instances: snap.Instances}
-	if joules := schedulerReplayForTest(s, snap, keep).energy; math.Abs(joules-0.8) > 1e-9 {
+	// 10 + (13-10) + (9-10) = 12 W: the negative delta survives because the
+	// reconstructed total stays above the unloaded floor.
+	if joules := schedulerReplayForTest(s, snap, keep).energy; math.Abs(joules-1.2) > 1e-9 {
 		t.Fatalf("derived unloaded + measured signed loaded-idle delta must retain exact subtraction: %g", joules)
 	}
 	snap.Instances[0].Profile.Power = schedulerTestPower(1)
-	other := schedulerTestCPU(snap.Instances[0])
-	other.ID = schedulerTestOther
-	snap.Instances = append(snap.Instances, other)
-	keep.Instances = snap.Instances
+	snap.Instances[1].Profile.Power = schedulerTestPower(1)
 	result := schedulerReplayForTest(s, snap, keep)
 	if len(result.reasons) != 0 || math.Abs(result.energy-1) > 1e-9 {
 		t.Fatalf("negative reconstruction must use the measured 10 W node baseline: %+v", result)
