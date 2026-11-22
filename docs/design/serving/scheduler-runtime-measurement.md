@@ -121,7 +121,7 @@ prepare/remove는 정확히 한 state의 추가/제거와 무추론 proof, 빈 p
 
 ## 자원과 저장
 
-실물 장부는 같은 slot의 중복과 준비/정리 실물을 모두 보존한다. 현행 계획과 route는 노드당 인스턴스 하나와 인스턴스당 UID 하나다. generic 공존 표현을 현재 다중 Workload 공유 허가로 해석하지 않는다.
+실물 장부는 같은 slot의 중복과 준비/정리 실물을 모두 보존한다. 자율 계획은 노드당 인스턴스 하나이며, 수동 prepare는 서로 다른 profile의 인스턴스가 노드의 memory와 GPU 예산 안에서 공존하는 것을 받는다. profile 하나는 인스턴스 하나다. 계획과 route는 인스턴스당 UID 하나다. generic 공존 표현을 현재 다중 Workload 공유 허가로 해석하지 않는다.
 
 memory와 whole GPU UUID는 물리 안전 제약이다. CPU는 공유한다. SLO 적합성은 요청 재생으로 별도 판정한다. 할당 반환은 실제 실물 종료와 정리 증거로 확인한다.
 

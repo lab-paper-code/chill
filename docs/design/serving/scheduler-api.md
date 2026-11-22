@@ -63,7 +63,7 @@ PUT은 `SchedulerSettings`만 받는다. `staticRouting`과 `staticRoutingValida
 | `GET /api/v1/scheduler/settings` | 운영 설정과 읽기 전용 배분 선언 |
 | `GET /api/v1/scheduler/state` | 현재 판단과 적용 상태 |
 | `PUT /api/v1/scheduler` 또는 `/api/v1/scheduler/settings` | 설정 검증, 저장과 정책 수락 |
-| `POST /api/v1/scheduler/operations` | prepare/remove/route/unroute/release/reset |
+| `POST /api/v1/scheduler/operations` | prepare/remove/route/unroute/release/reset/power |
 | `GET /api/v1/scheduler/profiles` | Query 소유 profile, preparation과 insufficiency |
 | `GET /api/v1/scheduler/catalog-read` | Query owner 전용 private reporting와 accepted snapshot |
 | `GET /api/v1/namespaces/{namespace}/measurement-coverage` | Query 소유 현재 측정 커버리지 |

@@ -43,7 +43,7 @@ func run(ctx context.Context, args []string, out io.Writer) error {
 	var executeFile, server, caFile, tokenFile string
 	var timeout time.Duration
 	flags.StringVar(&executeFile, "execute-config", "",
-		"JSON manual prepare/remove/route/unroute/release/reset operation")
+		"JSON manual prepare/remove/route/unroute/release/reset/power operation")
 	flags.StringVar(&server, "chill-server", "", "ChillServer HTTPS origin")
 	flags.StringVar(&caFile, "chill-ca-file", "", "ChillServer CA certificate path")
 	flags.StringVar(&tokenFile, "chill-token-file", "", "caller bearer token path")

@@ -10,7 +10,7 @@ import (
 )
 
 // ManualOperation prepares or removes one instance of a Workload outside
-// autonomous control.
+// autonomous control, routes it, resets Workloads or sets a Node power mode.
 type ManualOperation struct {
 	Kind          string                `json:"kind"`
 	WorkloadUID   string                `json:"workloadUID"`
@@ -19,6 +19,7 @@ type ManualOperation struct {
 	Instance      string                `json:"instance,omitempty"`
 	MaxBatch      *int                  `json:"maxBatch,omitempty"`
 	Reason        string                `json:"reason"`
+	PowerMode     string                `json:"powerMode,omitempty"`
 	Weights       map[string]int32      `json:"weights,omitempty"`
 	WorkloadUIDs  []string              `json:"workloadUIDs,omitempty"`
 	Scope         string                `json:"scope,omitempty"`
@@ -48,8 +49,10 @@ func DecodeManualOperation(raw json.RawMessage) (ManualOperation, error) {
 	case OperationUnroute, OperationRelease:
 	case OperationReset:
 		allowed = []string{"kind", "workloadUIDs", "scope", "reason"}
+	case OperationPower:
+		allowed = []string{"kind", "node", "powerMode", "reason"}
 	default:
-		return request, &serving.Error{Code: "InvalidBody", Message: "kind must be prepare, remove, route, unroute, release or reset", Field: "kind"}
+		return request, &serving.Error{Code: "InvalidBody", Message: "kind must be prepare, remove, route, unroute, release, reset or power", Field: "kind"}
 	}
 	for field := range fields {
 		if !slices.Contains(allowed, field) {

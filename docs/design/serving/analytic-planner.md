@@ -97,7 +97,7 @@ snapshot과 검사 입력은 선택 tuple, source와 `provenance{source,pairs,up
 
 ## 노드 계획과 전환
 
-노드마다 keep과 측정 option 변형 하나를 후보로 만든다. 노드당 serving 인스턴스 하나, 인스턴스당 Workload 하나다. 같은 모델의 Workload도 각각의 부하와 SLO를 유지한다. 비자율 Workload 소유 노드는 keep으로 고정한다. 실제 중복 실물은 점유로 모두 보존하고 정상 반환 전 예산에서 빼지 않는다.
+노드마다 keep과 측정 option 변형 하나를 후보로 만든다. 자율 계획은 노드당 serving 인스턴스 하나, 인스턴스당 Workload 하나다. 수동 prepare는 서로 다른 profile의 인스턴스가 노드의 memory와 GPU 예산 안에서 공존하는 것을 받는다. profile 하나는 인스턴스 하나다. 같은 모델의 Workload도 각각의 부하와 SLO를 유지한다. 비자율 Workload 소유 노드는 keep으로 고정한다. 실제 중복 실물은 점유로 모두 보존하고 정상 반환 전 예산에서 빼지 않는다.
 
 배치에는 Node Ready, 측정 격리, owner와 예약, 실제 memory 예산, whole-GPU inventory와 UUID 중복 검사가 필요하다. `maxReplicas`와 `maxInstances`에는 준비 중 실물과 미생성 예약 target도 한 번만 센다. Ready 공급은 Ready로 확인한 실물만 센다.
 

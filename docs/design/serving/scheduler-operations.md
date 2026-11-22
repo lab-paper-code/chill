@@ -63,7 +63,7 @@ remove는 native drain과 실제 종료 뒤 자기 Service를 UID/RV preconditio
 
 `POST /api/v1/scheduler/operations`는 측정과 별개의 실행 API다. 모든 kind는 strict typed decode와 필수 reason을 쓴다. 종류별 허용 필드는 null과0도 존재 여부로 검증한다.
 
-prepare/remove/route/unroute/release는 비자율 Workload UID 하나다. reset은 대상 UID 자동제어를 먼저 해제한다.
+prepare/remove/route/unroute/release는 비자율 Workload UID 하나다. reset은 대상 UID 자동제어를 먼저 해제한다. power는 Workload UID 없이 exact `node` 하나다.
 
 | kind | 입력과 의미 |
 |---|---|
@@ -73,10 +73,13 @@ prepare/remove/route/unroute/release는 비자율 Workload UID 하나다. reset�
 | unroute | `workloadUID`, `reason`. 명시 빈 선언과 신규 분배0. accepted 수명은 유지 |
 | release | `workloadUID`, `reason`. 해당 override만 제거하고 현재/이후 Ready Pod seed를 따름 |
 | reset | `workloadUIDs` 또는 `scope:"all-non-autonomous"` 중 정확히 하나와 reason |
+| power | exact `node`, `powerMode`, `reason`. serving Pod가 없는 Node를 요청 가능한 mode로 바꾸고 Ready와 readback 확인. 이미 그 mode로 Ready면 요청 없이 완료 |
 
 caller는 operations POST nonresource SAR와 지정 scheduler ConfigMap update SAR가 필요하다. owner SA로 대신하지 않는다. 허가 직전 fresh capture로 Workload와 Node, 전체 실물과 routing/outstanding을 읽는다. 마지막 Tick을 재사용하지 않으며 수동 작업이 새 자동 decision을 발행하지 않는다.
 
-prepare는 Node UID와 readiness, MemoryPressure, 현재 memory와 physical GPU 예산을 검사한다. 측정 Node, 다른 owner 예약과 pending power는 거절한다. batch cap과 fixed B는 initialized와 measured 범위 안이어야 한다.
+prepare의 예산과 power mode 동일성은 허가 직전의 fresh capture에서 스케줄러 검증과 같은 규칙으로 판정한다. capture의 Node가 Ready이고 예산 사유(`PlacementInventoryMissing`, `PlacementBudgetUnavailable`)가 없어야 한다. 예산에는 예약, 인스턴스가 아닌 Pod의 memory, 그 Node 인스턴스의 memory 할당과 GPU UUID가 들어가며 다른 profile의 인스턴스는 예산 안에서 공존한다. 같은 GPU는 `ExclusiveGPUInfeasible`, memory 합 초과는 `MemoryBudgetInfeasible`로 거절한다. capture의 Node power mode는 profile의 측정 power mode와 같아야 하며, 다르면 Pod를 만들기 전에 거절한다. MemoryPressure는 capture에 없으므로 실제 Node에서 확인한다. Pod와 config 이름은 profile ID에서 정해지므로 profile 하나는 인스턴스 하나이며, 그 이름의 Pod가 있으면 같은 profile의 두 번째 prepare를 Workload와 상관없이 거절한다. 측정 Node, 다른 owner 예약과 pending power는 거절한다. batch cap과 fixed B는 initialized와 measured 범위 안이어야 한다.
+
+power는 prepare와 같은 Node 검사로 측정 Node, 예약과 pending power를 거절하고, fresh capture에서 그 Node에 serving 인스턴스가 있으면 거절한다. mode는 capture가 그 Node에서 요청 가능하다고 읽은 mode, 곧 DeviceClass에서 actuation policy가 있는 non-Fixed mode여야 한다. 실행은 reset의 mode 변경과 같은 power 동작과 Ready, readback 확인을 쓴다.
 
 prepared seed는 실제 Ready, owner와 policy ACK를 확인한다. 적용 routing에 UID의 빈 선언이 있으면 분배0이며, UID가 없을 때만 Pod 기본 seed를 따른다. planner prepare는 빈 seed다.
 
@@ -111,7 +114,7 @@ terminal owner의 전체 UID와 책임 Node가 reset의 실제 cleanup scope 안
 
 `serving-operation --execute-config FILE`은 strict JSON을 HTTPS origin 하나로 보내고 결과를 stdout으로 낸다. `--chill-server`, `--chill-ca-file`, `--chill-token-file`, `--timeout`을 쓴다. 명시 CA와 token만 사용하고 redirect를 금지한다. 오류는 nonzero이며 timeout 기본30분이다.
 
-정적 비교는 비자율 UID를 확인하고 profile을 골라 prepare한 뒤 actual physical instance를 state/pools에서 읽어 route한다. 배분 중단은 unroute, seed 복귀는 release, 완전 정리는 reset이다. settings PUT으로 배분하거나 client에서 drain/remove/power를 조립하지 않는다.
+정적 비교는 비자율 UID를 확인하고 profile을 고른다. 빈 Node의 mode가 profile의 측정 mode와 다르면 먼저 power로 맞춘 뒤 prepare하고, actual physical instance를 state/pools에서 읽어 route한다. 배분 중단은 unroute, seed 복귀는 release, 완전 정리는 reset이다. settings PUT으로 배분하거나 client에서 drain/remove를 조립하지 않는다.
 
 ## 측정 격리
 

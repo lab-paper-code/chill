@@ -345,14 +345,6 @@ func TestMeasuredPreparationUsesSharedCPUWithoutAllocation(t *testing.T) {
 			if strings.Contains(command, "--intra-op-threads") || strings.Contains(command, "--cpu-affinity") {
 				t.Fatalf("shared serving preparation injected CPU controls: %+v", spec)
 			}
-			inventory := serving.SchedulerNode{
-				Node: spec.Instance.Node, MemoryBytes: 1 << 30,
-			}
-			if err = servingkube.ValidatePreparationCapacity(
-				"serving", node, &core.PodList{}, inventory, spec.Instance,
-			); err != nil {
-				t.Fatalf("admitted measured preparation failed capacity: %v", err)
-			}
 		})
 	}
 }

@@ -23,6 +23,7 @@ import (
 	"github.com/lab-paper-code/chill/internal/serving"
 	core "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	"k8s.io/apimachinery/pkg/api/resource"
 	meta "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/fields"
 	"k8s.io/apimachinery/pkg/runtime"
@@ -42,6 +43,7 @@ func TestDecodeManualOperationStrictKindFields(t *testing.T) {
 		`{"kind":"release","workloadUID":"w","reason":"release"}`,
 		`{"kind":"reset","workloadUIDs":["w"],"reason":"reset"}`,
 		`{"kind":"reset","scope":"all-non-autonomous","reason":"reset"}`,
+		`{"kind":"power","node":{"name":"n","uid":"u"},"powerMode":"eco","reason":"power"}`,
 	} {
 		if _, err := servingstate.DecodeManualOperation(json.RawMessage(raw)); err != nil {
 			t.Errorf("valid request refused: %s: %v", raw, err)
@@ -61,9 +63,14 @@ func TestDecodeManualOperationStrictKindFields(t *testing.T) {
 		{"reset node null", `{"kind":"reset","reason":"test","node":null}`, "node"},
 		{"caller actor", `{"kind":"reset","reason":"test","actorUsername":"operator"}`, "actorUsername"},
 		{"unknown field", `{"kind":"reset","reason":"test","unexpected":null}`, "unexpected"},
+		{"power UID empty", `{"kind":"power","node":{"name":"n","uid":"u"},"powerMode":"eco","reason":"test","workloadUID":""}`, "workloadUID"},
+		{"prepare power mode", `{"kind":"prepare","reason":"test","powerMode":"eco"}`, "powerMode"},
+		{"remove power mode", `{"kind":"remove","reason":"test","powerMode":""}`, "powerMode"},
+		{"route power mode", `{"kind":"route","reason":"test","powerMode":"eco"}`, "powerMode"},
+		{"reset power mode", `{"kind":"reset","reason":"test","powerMode":"eco"}`, "powerMode"},
 		{"missing kind", `{"reason":"test"}`, "kind"},
 		{"null kind", `{"kind":null,"reason":"test"}`, "kind"},
-		{"unknown kind", `{"kind":"power","reason":"test"}`, "kind"},
+		{"unknown kind", `{"kind":"sleep","reason":"test"}`, "kind"},
 		{"numeric kind", `{"kind":1,"reason":"test"}`, ""},
 		{"missing reason", `{"kind":"reset"}`, "reason"},
 		{"null reason", `{"kind":"reset","reason":null}`, "reason"},
@@ -895,6 +902,207 @@ func TestResetRetriesPowerReturnAfterPodsDisappearAC33(t *testing.T) {
 	}
 }
 
+// Manual power takes only an empty Node into a mode it can request, waits for
+// Ready read-back, and completes without a request in the mode it reads back.
+func TestManualPowerSetsEmptyNodeMode(t *testing.T) {
+	h := newResetHarness(t)
+	class := h.powerReturnCandidate(t)
+	h.api.Client.(*nodeAPI).agent = settleAgent(class)
+	powerRequests := 0
+	h.kube.PrependReactor("patch", "nodes", func(ktesting.Action) (bool, runtime.Object, error) {
+		powerRequests++
+		return false, nil, nil
+	})
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	reset := h.request()
+	request := servingstate.ManualOperation{Kind: servingstate.OperationPower, Node: testNode, PowerMode: lowMode, Reason: "static placement", ActorUsername: reset.ActorUsername, ActorUID: reset.ActorUID}
+	if _, err := h.controller.ExecuteManual(ctx, request); errorCode(err) != testOperationConflict {
+		t.Fatalf("power admitted on a Node with a serving Pod: %v", err)
+	}
+	if err := h.api.Delete(ctx, h.owned); err != nil {
+		t.Fatal(err)
+	}
+	fixed := request
+	fixed.PowerMode = resetFixedMode
+	if _, err := h.controller.ExecuteManual(ctx, fixed); errorCode(err) != testInvalidInput {
+		t.Fatalf("power admitted into a mode the Node cannot request: %v", err)
+	}
+	if powerRequests != 0 {
+		t.Fatalf("refused power requested %d changes", powerRequests)
+	}
+	result, err := h.controller.ExecuteManual(ctx, request)
+	if err != nil || result.Status != servingstate.NativeOperationComplete || powerRequests != 1 || result.Operation.ActorUsername != request.ActorUsername || result.Operation.Reason != request.Reason {
+		t.Fatalf("power did not change the empty Node: %+v requests=%d err=%v", result, powerRequests, err)
+	}
+	node, err := h.kube.CoreV1().Nodes().Get(ctx, testNode.Name, meta.GetOptions{})
+	if err != nil || servingstate.ReadBackMode(node, class) != lowMode || !nodeReady(node) {
+		t.Fatalf("completed power lacks Ready read-back: %+v err=%v", node, err)
+	}
+	// The Node keeps reading the mode back after its request is gone, as after
+	// a host-side change: power must not write a new request.
+	delete(node.Labels, chillmeta.PowerMode)
+	delete(node.Annotations, chillmeta.PowerModeRequestedAt)
+	if _, err := h.kube.CoreV1().Nodes().Update(ctx, node, meta.UpdateOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	again, err := h.controller.ExecuteManual(ctx, request)
+	if err != nil || again.Status != servingstate.NativeOperationComplete || powerRequests != 1 {
+		t.Fatalf("power in the read-back mode requested a change: %+v requests=%d err=%v", again, powerRequests, err)
+	}
+	if node, err = h.kube.CoreV1().Nodes().Get(ctx, testNode.Name, meta.GetOptions{}); err != nil || node.Annotations[chillmeta.PowerModeRequestedAt] != "" {
+		t.Fatalf("power in the read-back mode left a request: %+v err=%v", node, err)
+	}
+}
+
+// An acknowledged power request completes the operation only once the Node is
+// Ready and reads the mode back: each withheld half keeps it running.
+func TestManualPowerWaitsForReadBack(t *testing.T) {
+	ready := func(status core.ConditionStatus) func(*core.Node, string) {
+		return func(n *core.Node, _ string) {
+			for i := range n.Status.Conditions {
+				if n.Status.Conditions[i].Type == core.NodeReady {
+					n.Status.Conditions[i].Status = status
+				}
+			}
+		}
+	}
+	for _, tc := range []struct {
+		name              string
+		withhold, publish func(*core.Node, string)
+	}{
+		{"read-back withheld", func(n *core.Node, _ string) { delete(n.Annotations, chillmeta.PowerActuator) },
+			func(n *core.Node, actuator string) { n.Annotations[chillmeta.PowerActuator] = actuator }},
+		{"Ready withheld", ready(core.ConditionFalse), ready(core.ConditionTrue)},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h := newResetHarness(t)
+			class := h.powerReturnCandidate(t)
+			mode := slices.IndexFunc(class.Spec.PowerModes, func(m edge.PowerMode) bool { return m.Name == lowMode })
+			raw, err := json.Marshal(class.Spec.PowerModes[mode].Actuator)
+			if err != nil {
+				t.Fatal(err)
+			}
+			actuator := string(raw)
+			settle := settleAgent(class)
+			acknowledged := make(chan struct{}, 1)
+			var requests atomic.Int32
+			h.api.Client.(*nodeAPI).agent = func(n *core.Node) {
+				settle(n)
+				tc.withhold(n, actuator)
+				requests.Add(1)
+				select {
+				case acknowledged <- struct{}{}:
+				default:
+				}
+			}
+			// The watchdog only fails a deadlock; no assertion depends on it.
+			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+			defer cancel()
+			if err := h.api.Delete(ctx, h.owned); err != nil {
+				t.Fatal(err)
+			}
+			type outcome struct {
+				result servingstate.OperationResult
+				err    error
+			}
+			done := make(chan outcome, 1)
+			go func() {
+				result, err := h.controller.ExecuteManual(ctx, servingstate.ManualOperation{Kind: servingstate.OperationPower, Node: testNode, PowerMode: lowMode, Reason: "wait for read-back"})
+				done <- outcome{result, err}
+			}()
+			select {
+			case <-acknowledged:
+			case o := <-done:
+				t.Fatalf("power returned before its request: %+v err=%v", o.result, o.err)
+			case <-ctx.Done():
+				t.Fatal("power request never reached the agent")
+			}
+			for {
+				node, err := h.kube.CoreV1().Nodes().Get(ctx, testNode.Name, meta.GetOptions{})
+				if err != nil {
+					t.Fatal(err)
+				}
+				if node.Labels[chillmeta.PowerModeState] == chillmeta.PowerModeSuccess {
+					break
+				}
+				select {
+				case <-ctx.Done():
+					t.Fatal("acknowledgement never stored")
+				case <-time.After(time.Millisecond):
+				}
+			}
+			// Fifty poll intervals: a slow host can only make this pass falsely.
+			select {
+			case o := <-done:
+				t.Fatalf("power completed with a completion condition withheld: %+v err=%v", o.result, o.err)
+			case <-time.After(50 * time.Millisecond):
+			}
+			node, err := h.kube.CoreV1().Nodes().Get(ctx, testNode.Name, meta.GetOptions{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			tc.publish(node, actuator)
+			if _, err := h.kube.CoreV1().Nodes().Update(ctx, node, meta.UpdateOptions{}); err != nil {
+				t.Fatal(err)
+			}
+			select {
+			case o := <-done:
+				if o.err != nil || o.result.Status != servingstate.NativeOperationComplete || requests.Load() != 1 {
+					t.Fatalf("power did not complete after the condition appeared: %+v requests=%d err=%v", o.result, requests.Load(), o.err)
+				}
+			case <-ctx.Done():
+				t.Fatal("power never completed after the condition appeared")
+			}
+		})
+	}
+}
+
+// The capture ExecuteManual takes publishes the Node's retained instance and a
+// Pod that is no instance into the budget a manual prepare is judged on.
+func TestManualPrepareCountsCapturedOccupants(t *testing.T) {
+	h := newResetHarness(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	h.controller.config.Settings.AutonomousWorkloads = nil
+	foreign := &core.Pod{ObjectMeta: meta.ObjectMeta{Name: "foreign-system", Namespace: "kube-system", UID: "foreign-system-uid"},
+		Spec: core.PodSpec{NodeName: testNode.Name, Containers: []core.Container{{Name: "system",
+			Resources: core.ResourceRequirements{Requests: core.ResourceList{core.ResourceMemory: resource.MustParse("64Mi")}}}}}}
+	if _, err := h.kube.CoreV1().Pods(foreign.Namespace).Create(ctx, foreign, meta.CreateOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	snapshot, err := h.controller.capture(ctx, time.Now(), h.controller.config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	existing := slices.IndexFunc(snapshot.Instances, func(i serving.SchedulerInstance) bool { return i.Node == testNode })
+	if existing < 0 || snapshot.Instances[existing].Allocation.MemoryBytes == 0 {
+		t.Fatalf("capture lacks the Node's instance allocation: %+v", snapshot.Instances)
+	}
+	held := snapshot.Instances[existing].Allocation.MemoryBytes
+	node := snapshot.Nodes[slices.IndexFunc(snapshot.Nodes, func(n serving.SchedulerNode) bool { return n.Node == testNode })]
+	workloads := h.controller.runtime.SchedulerInputs(time.Now).Workloads
+	profile := managerProfile(workloads[slices.IndexFunc(workloads, func(d *serving.Definition) bool { return d.UID == h.selectedUID })])
+	profile.NodeName, profile.Condition.NodeUID, profile.Condition.PowerMode = testNode.Name, testNode.UID, resetFixedMode
+	prepare := func(memory uint64) (servingstate.OperationResult, error) {
+		h.controller.config.Preparations = map[string]servingstate.PrepareSpec{profile.ID: {Name: "beside", Instance: serving.SchedulerInstance{
+			Node: testNode, Profile: &profile, Allocation: serving.SchedulerAllocation{MemoryBytes: memory}}}}
+		return h.controller.ExecuteManual(ctx, servingstate.ManualOperation{Kind: servingstate.OperationPrepare, WorkloadUID: h.selectedUID,
+			ProfileID: profile.ID, Node: testNode, Reason: "prepare beside the retained instance"})
+	}
+	// Fits alone and beside the foreign Pod; only the instance makes it overflow.
+	writes := h.api.podWrites.Load()
+	if _, err := prepare(node.MemoryBytes - (64 << 20) - held/2); errorCode(err) != testOperationConflict || !strings.Contains(err.Error(), "MemoryBudgetInfeasible") {
+		t.Fatalf("prepare over the captured budget: %v", err)
+	}
+	if h.api.podWrites.Load() != writes {
+		t.Fatal("refused prepare wrote a Pod")
+	}
+	if result, err := prepare(1 << 20); err != nil || result.Operation.Kind != servingstate.OperationPrepare {
+		t.Fatalf("prepare within the captured budget refused: %+v err=%v", result, err)
+	}
+}
+
 // A Fixed-only Node has no lower mode, so a transient NotReady edge Node must not fail the reset.
 func TestResetSkipsFixedOnlyNodeWhileNotReady(t *testing.T) {
 	h := newResetHarness(t)
@@ -1098,7 +1306,7 @@ func TestResetRefusesInvalidScopeBeforeAnyMutation(t *testing.T) {
 			tc.alter(&request)
 			start := len(h.kube.Actions())
 			result, err := h.controller.ExecuteManual(context.Background(), request)
-			if errorCode(err) != "InvalidInput" || result.Operation.ID != "" {
+			if errorCode(err) != testInvalidInput || result.Operation.ID != "" {
 				t.Fatalf("malformed reset did not return request refusal: %+v err=%v", result, err)
 			}
 			if h.api.podWrites.Load() != 0 || h.updates != 0 {

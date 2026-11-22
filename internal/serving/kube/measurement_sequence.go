@@ -20,6 +20,7 @@ import (
 	profilingrun "github.com/lab-paper-code/chill/internal/profiling/run"
 	"github.com/lab-paper-code/chill/internal/serving"
 	core "k8s.io/api/core/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	meta "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/util/uuid"
 )
@@ -247,6 +248,8 @@ func (c *SchedulerController) executeManualOperation(ctx context.Context, operat
 	switch operation.Kind {
 	case servingstate.OperationReset:
 		return c.executeManualReset(ctx, operation, config, plan, result)
+	case servingstate.OperationPower:
+		return c.executeManualPower(ctx, operation, result)
 	case servingstate.OperationRoute, servingstate.OperationUnroute, servingstate.OperationRelease:
 		outcome, err := c.executeManualRouting(ctx, operation)
 		*result = outcome
@@ -262,6 +265,8 @@ func (c *SchedulerController) manualOperationLocked(ctx context.Context, request
 	switch request.Kind {
 	case servingstate.OperationRoute, servingstate.OperationUnroute, servingstate.OperationRelease:
 		return c.manualRoutingOperationLocked(ctx, request, config, snapshot)
+	case servingstate.OperationPower:
+		return c.manualPowerOperationLocked(ctx, request, snapshot)
 	case servingstate.OperationPrepare, servingstate.OperationRemove:
 	default:
 		return servingstate.Operation{}, servingstate.Refused("InvalidInput", "unsupported manual operation kind")
@@ -312,6 +317,31 @@ func (c *SchedulerController) manualOperationLocked(ctx context.Context, request
 	return operation, nil
 }
 
+// manualPowerOperationLocked admits a change of a Node that holds no serving
+// instance into a mode the Node can request.
+func (c *SchedulerController) manualPowerOperationLocked(ctx context.Context, request servingstate.ManualOperation, snapshot serving.SchedulerSnapshot) (servingstate.Operation, error) {
+	operation := servingstate.Operation{ID: "manual-power:" + string(uuid.NewUUID()), Kind: servingstate.OperationPower, Node: request.Node,
+		PowerMode: request.PowerMode, Reason: request.Reason, ActorUsername: request.ActorUsername, ActorUID: request.ActorUID}
+	if err := c.authorize(operation); err != nil {
+		return servingstate.Operation{}, err
+	}
+	if _, err := c.admitNodeLocked(ctx, request.Node); err != nil {
+		return servingstate.Operation{}, err
+	}
+	if !slices.ContainsFunc(snapshot.Nodes, func(n serving.SchedulerNode) bool {
+		return n.Node == request.Node && slices.Contains(n.SwitchableModes, request.PowerMode)
+	}) {
+		return servingstate.Operation{}, servingstate.Refused("InvalidInput", "Node "+request.Node.Name+" cannot request power mode "+request.PowerMode)
+	}
+	if slices.ContainsFunc(snapshot.Instances, func(i serving.SchedulerInstance) bool { return i.Node == request.Node }) {
+		return servingstate.Operation{}, servingstate.Refused("OperationConflict", "power requires a Node without serving instances")
+	}
+	c.mu.Lock()
+	operation.MaxActuationDuration = c.powerTargets[request.Node.UID+"/"+request.PowerMode]
+	c.mu.Unlock()
+	return operation, nil
+}
+
 func (c *SchedulerController) manualPreparationLocked(ctx context.Context, request servingstate.ManualOperation, config SchedulerControllerConfig, snapshot serving.SchedulerSnapshot, node *core.Node) (servingstate.PrepareSpec, error) {
 	spec, ok := config.Preparations[request.ProfileID]
 	if !ok || spec.Instance.Node != request.Node || request.Instance != "" {
@@ -335,14 +365,41 @@ func (c *SchedulerController) manualPreparationLocked(ctx context.Context, reque
 	}
 	index := slices.IndexFunc(snapshot.Nodes, func(n serving.SchedulerNode) bool { return n.Node == request.Node })
 	if index < 0 {
-		return servingstate.PrepareSpec{}, servingstate.Refused("OperationConflict", "the Node is absent from the last snapshot")
+		return servingstate.PrepareSpec{}, servingstate.Refused("OperationConflict", "the Node is absent from the fresh capture")
 	}
-	pods, err := c.kube.CoreV1().Pods("").List(ctx, meta.ListOptions{})
-	if err != nil {
+	// The fresh capture is judged with the scheduler validation's rules.
+	inventory := snapshot.Nodes[index]
+	if mode := spec.Instance.Profile.Condition.PowerMode; mode != inventory.PowerMode {
+		return servingstate.PrepareSpec{}, servingstate.Refused("OperationConflict", "the Node is in power mode "+inventory.PowerMode+", the profile was measured in "+mode)
+	}
+	// The Pod is named from the profile alone, so a profile has one instance.
+	if _, err := c.kube.CoreV1().Pods(c.operations.Config.Namespace).Get(ctx, spec.Name, meta.GetOptions{}); err == nil {
+		return servingstate.PrepareSpec{}, servingstate.Refused("OperationConflict", "the profile already has an instance; remove it first")
+	} else if !apierrors.IsNotFound(err) {
 		return servingstate.PrepareSpec{}, err
 	}
-	if err = ValidatePreparationCapacity(c.observer.config.Namespace, node, pods, snapshot.Nodes[index], spec.Instance); err != nil {
-		return servingstate.PrepareSpec{}, servingstate.Refused("OperationConflict", err.Error())
+	// Memory pressure is an actual Node condition the capture does not carry.
+	if slices.ContainsFunc(node.Status.Conditions, func(condition core.NodeCondition) bool {
+		return condition.Type == core.NodeMemoryPressure && condition.Status == core.ConditionTrue
+	}) {
+		return servingstate.PrepareSpec{}, servingstate.Refused("OperationConflict", "the Node has actual memory pressure")
+	}
+	if !inventory.Ready {
+		return servingstate.PrepareSpec{}, servingstate.Refused("OperationConflict", "the Node is not Ready")
+	}
+	for _, reason := range inventory.Reasons {
+		if reason == serving.NodePlacementInventoryMissing || reason == serving.NodePlacementBudgetUnavailable {
+			return servingstate.PrepareSpec{}, servingstate.Refused("OperationConflict", "the Node budget is unavailable: "+reason)
+		}
+	}
+	allocations := append([]serving.SchedulerAllocation{inventory.Reserved, spec.Instance.Allocation}, inventory.NonServing...)
+	for _, instance := range snapshot.Instances {
+		if instance.Node == request.Node {
+			allocations = append(allocations, instance.Allocation)
+		}
+	}
+	if reasons := serving.ValidateNodeBudget(inventory, allocations, nil); len(reasons) != 0 {
+		return servingstate.PrepareSpec{}, servingstate.Refused("OperationConflict", "preparation Node budget: "+strings.Join(reasons, "; "))
 	}
 	return spec, nil
 }

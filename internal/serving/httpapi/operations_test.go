@@ -56,7 +56,9 @@ func TestManualOperationsRejectKindFieldsBeforeExecution(t *testing.T) {
 		{`{"kind":"reset","workloadUIDs":["w"],"reason":"test","workloadUID":""}`, "workloadUID"},
 		{`{"kind":"reset","workloadUIDs":["w"],"reason":"test","actorUID":"forged"}`, "actorUID"},
 		{`{"kind":"reset","workloadUIDs":["w"],"reason":null}`, "reason"},
-		{`{"kind":"power","reason":"test"}`, "kind"},
+		{`{"kind":"power","node":{"name":"n","uid":"u"},"powerMode":"eco","reason":"test","workloadUID":"w"}`, "workloadUID"},
+		{`{"kind":"prepare","workloadUID":"w","profileID":"p","node":{"name":"n","uid":"u"},"powerMode":"eco","reason":"test"}`, "powerMode"},
+		{`{"kind":"sleep","reason":"test"}`, "kind"},
 	} {
 		t.Run(tc.field+tc.body, func(t *testing.T) {
 			request := httptest.NewRequest(http.MethodPost, manualOperationsPath, strings.NewReader(tc.body))

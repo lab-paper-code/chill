@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -33,6 +34,7 @@ import (
 const (
 	testOperationConflict = "OperationConflict"
 	testNodeBusy          = "NodeBusy"
+	testInvalidInput      = "InvalidInput"
 )
 
 // memEvidence is an in-memory evidence store.
@@ -186,6 +188,21 @@ func sequenceHarness(t *testing.T) (*admissionHarness, *writeLog, *memEvidence) 
 	return h, log, evidence
 }
 
+// manualPrepareHarness adds the DeviceClass whose Fixed mode the fixture
+// profile was measured in, and gives the snapshot Node what a capture of the
+// fixture Node reads: its memory and that mode.
+func manualPrepareHarness(t *testing.T) (*admissionHarness, *writeLog) {
+	t.Helper()
+	h, log, _ := sequenceHarness(t)
+	_, node, _, class := observerSourceFixture()
+	h.create(&class)
+	h.controller.mu.Lock()
+	h.controller.state.Snapshot.Nodes[0].MemoryBytes = uint64(node.Status.Allocatable.Memory().Value())
+	h.controller.state.Snapshot.Nodes[0].PowerMode = class.Spec.PowerModes[0].Name
+	h.controller.mu.Unlock()
+	return h, log
+}
+
 var testNode = serving.NodeReference{Name: "node", UID: "node-uid"}
 
 func manualPrepare() servingstate.ManualOperation {
@@ -278,7 +295,7 @@ func TestOrderMeasurementEndThenPowerChange(t *testing.T) {
 }
 
 func TestManualOperationGuards(t *testing.T) {
-	h, _, _ := sequenceHarness(t)
+	h, _ := manualPrepareHarness(t)
 	h.controller.mu.Lock()
 	h.controller.state.Snapshot.Workloads = append(h.controller.state.Snapshot.Workloads, &serving.Definition{Admission: serving.Admission{Policy: serving.AdmissionPolicyReject, MaxQueuedRequests: 1024}, Name: "auto", UID: "auto"})
 	h.controller.state.Snapshot.Instances = []serving.SchedulerInstance{{ID: "p/c", Node: testNode, WorkloadUID: "foreign-workload"}, {ID: "q/c", Node: testNode}}
@@ -292,7 +309,7 @@ func TestManualOperationGuards(t *testing.T) {
 		"shared":     {servingstate.ManualOperation{Kind: servingstate.OperationRemove, WorkloadUID: "w-uid", Node: testNode, Instance: "p/c", Reason: "refuse foreign owner"}, testOperationConflict},
 		"routed":     {servingstate.ManualOperation{Kind: servingstate.OperationRemove, WorkloadUID: "w-uid", Node: testNode, Instance: "q/c", Reason: "refuse routed removal"}, testOperationConflict},
 		"autonomous": {servingstate.ManualOperation{Kind: servingstate.OperationRemove, WorkloadUID: "auto", Node: testNode, Instance: "q/c", Reason: "refuse autonomous workload"}, testOperationConflict},
-		"unknown":    {servingstate.ManualOperation{Kind: servingstate.OperationPrepare, WorkloadUID: "w-uid", ProfileID: "missing", Node: testNode, Reason: "refuse unknown profile"}, "InvalidInput"},
+		"unknown":    {servingstate.ManualOperation{Kind: servingstate.OperationPrepare, WorkloadUID: "w-uid", ProfileID: "missing", Node: testNode, Reason: "refuse unknown profile"}, testInvalidInput},
 	} {
 		if _, err := h.controller.manualOperationLocked(context.Background(), tc.request, h.controller.config, h.controller.state.Snapshot); errorCode(err) != tc.code {
 			t.Fatalf("%s refused for wrong reason: got %v, want %s", name, err, tc.code)
@@ -314,14 +331,96 @@ func TestManualOperationGuards(t *testing.T) {
 	if err != nil || len(pod.OwnerReferences) != 1 || pod.OwnerReferences[0].UID != "w-uid" {
 		t.Fatalf("prepared Pod %+v %v", pod, err)
 	}
-	if _, err = h.controller.ExecuteManual(context.Background(), manualPrepare()); errorCode(err) != testOperationConflict {
-		t.Fatalf("second prepare on an occupied Node: %v", err)
+}
+
+// Manual preparation judges the captured budget: the Node's instances enter
+// with their memory and GPU, whichever was prepared first, and a Pod that is
+// no instance and holds a GPU closes the Node.
+func TestManualPrepareJudgesCapturedBudget(t *testing.T) {
+	gpu := serving.SchedulerAllocation{MemoryBytes: 256 << 20, GPUUUID: "gpu-0"}
+	cpu := serving.SchedulerAllocation{MemoryBytes: 256 << 20}
+	for _, tc := range []struct {
+		name             string
+		existing, wanted serving.SchedulerAllocation
+		nodeReason       string
+		refusal          string
+	}{
+		{"CPU beside GPU", gpu, cpu, "", ""},
+		{"GPU beside CPU", cpu, gpu, "", ""},
+		{"same GPU", gpu, gpu, "", "ExclusiveGPUInfeasible"},
+		{"memory sum", cpu, serving.SchedulerAllocation{MemoryBytes: 900 << 20}, "", "MemoryBudgetInfeasible"},
+		{"GPU Pod outside the instances", cpu, cpu, serving.NodePlacementBudgetUnavailable, serving.NodePlacementBudgetUnavailable},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h, _ := manualPrepareHarness(t)
+			spec := h.controller.config.Preparations[manualPrepare().ProfileID]
+			spec.Instance.Allocation = tc.wanted
+			h.controller.config.Preparations[manualPrepare().ProfileID] = spec
+			snapshot := h.controller.state.Snapshot
+			node := snapshot.Nodes[0]
+			node.GPUUUIDs = []string{"gpu-0"}
+			if tc.nodeReason != "" {
+				node.Reasons = []string{tc.nodeReason}
+			}
+			snapshot.Nodes = []serving.SchedulerNode{node}
+			snapshot.Instances = []serving.SchedulerInstance{{ID: "existing", Node: testNode, Allocation: tc.existing}}
+			_, err := h.controller.manualOperationLocked(context.Background(), manualPrepare(), h.controller.config, snapshot)
+			if tc.refusal == "" && err != nil || tc.refusal != "" && (errorCode(err) != testOperationConflict || !strings.Contains(err.Error(), tc.refusal)) {
+				t.Fatalf("got %v, want refusal %q", err, tc.refusal)
+			}
+		})
+	}
+}
+
+// The preparation Pod is named from the profile alone: a second prepare of a
+// profile is refused at admission, whichever Workload asks.
+func TestManualPrepareRefusesSecondInstanceOfProfile(t *testing.T) {
+	h, log := manualPrepareHarness(t)
+	ctx := context.Background()
+	pod, _, _, _ := observerSourceFixture()
+	pod.Name = h.controller.config.Preparations[manualPrepare().ProfileID].Name
+	pod.OwnerReferences = []meta.OwnerReference{{APIVersion: edge.GroupVersion.String(), Kind: "Workload", Name: "w", UID: "w-uid"}}
+	if _, err := h.kube.CoreV1().Pods(pod.Namespace).Create(ctx, pod, meta.CreateOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	snapshot := h.controller.state.Snapshot
+	snapshot.Workloads = append(slices.Clone(snapshot.Workloads), &serving.Definition{Name: "other", UID: "other-uid", Admission: serving.Admission{Policy: serving.AdmissionPolicyReject, MaxQueuedRequests: 1024}})
+	before := len(h.kube.Actions())
+	for _, uid := range []string{"w-uid", "other-uid"} {
+		request := manualPrepare()
+		request.WorkloadUID = uid
+		_, err := h.controller.manualOperationLocked(ctx, request, h.controller.config, snapshot)
+		if errorCode(err) != testOperationConflict || !strings.Contains(err.Error(), "already has an instance") {
+			t.Fatalf("second prepare of the profile for %s: %v", uid, err)
+		}
+	}
+	for _, action := range h.kube.Actions()[before:] {
+		if action.GetVerb() != "get" && action.GetVerb() != listVerb {
+			t.Fatalf("refused prepare caused a Kubernetes effect: %s %s", action.GetVerb(), action.GetResource().Resource)
+		}
+	}
+	if len(log.events) != 0 {
+		t.Fatalf("refused prepare wrote %v", log.events)
+	}
+}
+
+// A profile measured in another mode than the Node reads back would never
+// become Ready: it is refused before any Pod exists.
+func TestManualPrepareRefusesOtherPowerMode(t *testing.T) {
+	h, log := manualPrepareHarness(t)
+	ctx := context.Background()
+	h.controller.config.Preparations[manualPrepare().ProfileID].Instance.Profile.Condition.PowerMode = lowMode
+	if _, err := h.controller.ExecuteManual(ctx, manualPrepare()); errorCode(err) != testOperationConflict {
+		t.Fatalf("prepare in another power mode: %v", err)
+	}
+	if len(log.events) != 0 {
+		t.Fatalf("refused prepare wrote %v", log.events)
 	}
 }
 
 func manualBatchPreparation(t *testing.T) (*admissionHarness, servingstate.PrepareSpec) {
 	t.Helper()
-	h, _, _ := sequenceHarness(t)
+	h, _ := manualPrepareHarness(t)
 	spec := h.controller.config.Preparations[manualPrepare().ProfileID]
 	spec.Instance.Profile.Batches = []serving.BatchProfile{
 		catalogHydratedBatch(t, serving.BatchProfile{Batch: 1, ServiceSamples: catalogServiceSamples(1000), InputSlopeJoules: catalogTestSlope("1"), SaturationJoulesPerInput: catalogTestEnergy(1)}),
@@ -396,7 +495,7 @@ func TestManualPrepareRejectsUnmeasuredMaxBatch(t *testing.T) {
 			request.MaxBatch = &cap
 			before := len(h.kube.Actions())
 			_, err := h.controller.manualOperationLocked(context.Background(), request, h.controller.config, h.controller.state.Snapshot)
-			if errorCode(err) != "InvalidInput" {
+			if errorCode(err) != testInvalidInput {
 				t.Fatalf("unmeasured maxBatch %d was not refused: %v", cap, err)
 			}
 			for _, action := range h.kube.Actions()[before:] {
@@ -412,7 +511,7 @@ func TestManualPrepareRejectsUnmeasuredMaxBatch(t *testing.T) {
 // prepares on one Node never let a serving Pod and the measurement taint
 // coexist: every path goes through the single writer.
 func TestConcurrentRequestsNeverOverlapMeasurementAndServing(t *testing.T) {
-	h, log, _ := sequenceHarness(t)
+	h, log := manualPrepareHarness(t)
 	for i := range 5 {
 		h.create(baselineRoot(fmt.Sprintf("idle-%d", i), time.Now().Add(time.Duration(i)*time.Second)))
 	}

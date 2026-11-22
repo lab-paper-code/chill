@@ -159,9 +159,7 @@ func (c *SchedulerController) resetPendingPowerNodes(ctx context.Context, uids [
 			return nil, errors.New("reset Node identity or measurement ownership changed")
 		}
 		view, _ := nodePowerView(actual, classes.Items, config.PowerPolicies)
-		if lowest := resetLowestPowerMode(config.Baselines, view); lowest != "" && view.PowerMode == lowest && slices.ContainsFunc(actual.Status.Conditions, func(condition core.NodeCondition) bool {
-			return condition.Type == core.NodeReady && condition.Status == core.ConditionTrue
-		}) {
+		if lowest := resetLowestPowerMode(config.Baselines, view); lowest != "" && view.PowerMode == lowest && nodeReady(actual) {
 			continue
 		}
 		nodes = append(nodes, node.Node)
@@ -452,9 +450,7 @@ func (c *SchedulerController) resetLowerNodes(ctx context.Context, nodes []servi
 			continue
 		}
 		mode := servingstate.ReadBackMode(node, class)
-		if class == nil || mode == "" || !slices.ContainsFunc(node.Status.Conditions, func(condition core.NodeCondition) bool {
-			return condition.Type == core.NodeReady && condition.Status == core.ConditionTrue
-		}) {
+		if class == nil || mode == "" || !nodeReady(node) {
 			return errors.New("reset requires actual Node mode and Ready readback")
 		}
 		view, targets := nodePowerView(node, classes.Items, config.PowerPolicies)
@@ -466,27 +462,57 @@ func (c *SchedulerController) resetLowerNodes(ctx context.Context, nodes []servi
 			result.Progress = append(result.Progress, node.Name+": lowest mode already Ready")
 			continue
 		}
-		duration := targets[lowest]
-		outcome, err := c.operations.Execute(ctx, servingstate.Operation{ID: result.Operation.ID + "/power/" + ref.UID, Kind: servingstate.OperationPower, Node: ref, PowerMode: lowest, MaxActuationDuration: duration})
-		result.Progress = append(result.Progress, outcome.Progress...)
-		if err != nil {
-			return err
-		}
-		if err := c.operations.Wait(ctx, func() (bool, error) {
-			actual, err := c.kube.CoreV1().Nodes().Get(ctx, ref.Name, meta.GetOptions{})
-			if err != nil {
-				return false, err
-			}
-			if string(actual.UID) != ref.UID {
-				return false, errors.New("reset Node identity changed during power readback")
-			}
-			ready := slices.ContainsFunc(actual.Status.Conditions, func(condition core.NodeCondition) bool {
-				return condition.Type == core.NodeReady && condition.Status == core.ConditionTrue
-			})
-			return ready && servingstate.ReadBackMode(actual, class) == lowest, nil
-		}); err != nil {
+		if err := c.changeNodePower(ctx, ref, class, lowest, targets[lowest], result); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+func nodeReady(node *core.Node) bool {
+	return slices.ContainsFunc(node.Status.Conditions, func(condition core.NodeCondition) bool {
+		return condition.Type == core.NodeReady && condition.Status == core.ConditionTrue
+	})
+}
+
+// executeManualPower leaves the Node Ready in the requested mode, without a
+// request when it already is.
+func (c *SchedulerController) executeManualPower(ctx context.Context, operation servingstate.Operation, result *servingstate.OperationResult) error {
+	node, err := c.kube.CoreV1().Nodes().Get(ctx, operation.Node.Name, meta.GetOptions{})
+	if err != nil {
+		return err
+	}
+	if string(node.UID) != operation.Node.UID {
+		return errors.New("power Node identity changed")
+	}
+	var classes edge.DeviceClassList
+	if err := c.store.client.List(ctx, &classes); err != nil {
+		return err
+	}
+	class := servingstate.NodeClass(node, classes.Items)
+	if servingstate.ReadBackMode(node, class) == operation.PowerMode && nodeReady(node) {
+		result.Progress = append(result.Progress, node.Name+": "+operation.PowerMode+" already Ready")
+		return nil
+	}
+	return c.changeNodePower(ctx, operation.Node, class, operation.PowerMode, operation.MaxActuationDuration, result)
+}
+
+// changeNodePower requests mode on an empty Node and waits until the Node is
+// Ready and reads mode back.
+func (c *SchedulerController) changeNodePower(ctx context.Context, ref serving.NodeReference, class *edge.DeviceClass, mode string, duration time.Duration, result *servingstate.OperationResult) error {
+	outcome, err := c.operations.Execute(ctx, servingstate.Operation{ID: result.Operation.ID + "/power/" + ref.UID, Kind: servingstate.OperationPower, Node: ref, PowerMode: mode, MaxActuationDuration: duration})
+	result.Progress = append(result.Progress, outcome.Progress...)
+	if err != nil {
+		return err
+	}
+	return c.operations.Wait(ctx, func() (bool, error) {
+		actual, err := c.kube.CoreV1().Nodes().Get(ctx, ref.Name, meta.GetOptions{})
+		if err != nil {
+			return false, err
+		}
+		if string(actual.UID) != ref.UID {
+			return false, errors.New("Node identity changed during power readback")
+		}
+		return nodeReady(actual) && servingstate.ReadBackMode(actual, class) == mode, nil
+	})
 }
