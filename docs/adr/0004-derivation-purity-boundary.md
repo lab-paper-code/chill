@@ -6,7 +6,7 @@ Accepted
 
 ## Context
 
-The scheduler's core value is the measured derivation chain: request energy, batch-energy optimization, capacity, water-filling, envelope construction, gear thresholds, and transition economics.
+Measurement derivation summarizes idle baselines and session evidence, including batch service records, dispatch occupancy, request energy and the node load-power model.
 
 Tests, analysis and controllers must reuse the math without Kubernetes clients.
 

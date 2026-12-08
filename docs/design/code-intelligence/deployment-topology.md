@@ -9,7 +9,7 @@ Graph generation is outside correctness CI.
 | Profile | Helm input |
 |---|---|
 | `default` | Chart defaults |
-| `profiler` | Defaults plus `profiler.enabled=true` and synthetic observer Node |
+| `profiler` | Defaults plus `profiler.enabled=true` and `profiler.transitionObserver.observerNodeName=observer-node` |
 
 Render/store profiles separately. A combined graph is not one deployable state.
 Custom values require a separately named profile with recorded inputs.
@@ -41,8 +41,9 @@ Ignored output in `bin/code-intelligence/deployment/<profile>/` contains
 `metadata.json`. Metadata records source/chart state, chart/app versions,
 release/namespace, exact values, tool versions, digest, hashes and resource count.
 
-The Makefile digest-pins KubeDiagrams. It runs without network, with read-only
-root, temporary `/tmp`, writable output and read-only relationship configuration.
+The Makefile digest-pins KubeDiagrams. The script pulls a missing image before
+running the diagram container without network, with read-only root, temporary
+`/tmp`, writable output and read-only relationship configuration.
 Ordinary CI does not upload/commit generated views.
 
 ## Interpretation limits

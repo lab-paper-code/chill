@@ -1,8 +1,8 @@
 # EvaluationRun 실행
 
 [실험 요구사항](../../spec/experiments/SRS.md)과
-[평가 범위](../evaluation/scope.md)를 따른다. Profiler의 EvaluationRun/Stage controller는
-순서와 소유권을, 독립 evaluator Job은 단계 프로토콜과 판정을 소유한다.
+[평가 범위](../evaluation/scope.md)를 따른다. `internal/evaluation/controller`의
+EvaluationRun/Stage controller는 순서와 소유권을, 독립 evaluator Job은 단계 프로토콜과 판정을 소유한다.
 ChillServer는 시험 대상이며 배포/업그레이드나 상태 복원은 평가 절차에 넣지 않는다.
 
 ## 객체와 실행 소유권
@@ -94,8 +94,10 @@ Procedures 상세는 Stage가 정본이며 부모에 복제하지 않는다.
 SLO FAIL은 판정 완료된 측정 불합격이고 JSON/수집/절차 실패는 수행 오류다.
 Job 성공이나 exit code만으로 PASS를 만들지 않는다.
 
-요청 지연 판정은 현재 client의 완전 본문 수신 elapsed와 native completion 근거를
-사용한다. 예정 도착 지연은 별도 진단이며 deferred 변경은 평가 범위가 소유한다.
+요청 지연 판정은 준비된 client 요청의 전송 시작부터 완전 본문 수신까지의
+`elapsedNanos`와 native completion 근거를 사용한다. 새 연결의 TLS 연결 수립은
+이 지연에서 제외한다. 예정 도착 지연과 caller의 호출 전후 시간은 별도 진단이며
+예정 도착 기준 판정은 평가 범위의 보류 항목이다.
 전체 offered 분모를 보존하고 collectionLoss를 unfinishedOrUnsent나 성공에 섞지 않는다.
 Gateway raw로 유실 client 행을 재구성하지 않는다.
 

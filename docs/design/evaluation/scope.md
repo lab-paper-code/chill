@@ -30,9 +30,11 @@ Execution, measurement와 cleanup은 독립이다. 종료된 Blocked Run의 운�
 | 선언 전력계의 공개 power 응답 | Source/node/meter/window 검증과 에너지 적분 |
 | Kubernetes | 선언/외부 신원, readiness, 참여 환경, 자기 자원 정리와 typed 주입 |
 
-현재 SLO 지연은 client의 full-body elapsed를 쓴다. 성공 client 응답과 native
-executionComplete final이 함께 있어야 onTime/late다. Client timeout 뒤 native 완료도
-timeout으로 남는다. Scheduled-arrival latency와 gateway elapsed는 진단으로 보존한다.
+현재 SLO 지연은 준비된 client 요청의 전송 시작부터 완전 본문 수신까지의
+`elapsedNanos`를 쓴다. 새 연결의 TLS 연결 수립은 이 지연에서 제외한다.
+성공 client 응답과 native executionComplete final이 함께 있어야 onTime/late다.
+Client timeout 뒤 native 완료도 timeout으로 남는다. 예정 도착 지연,
+caller의 호출 전후 시간과 gateway elapsed는 진단으로 보존한다.
 
 내부 κ/d/profile/계획기 후보/판단을 판정이나 결손 보정에 쓰지 않는다. 관측 이력으로
 남길 수 있으나 수집에서 잃은 client 행을 gateway raw로 복원하지 않는다.

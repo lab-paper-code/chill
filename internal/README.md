@@ -41,7 +41,7 @@ profiling/
 ├── powerwindow/           power-window contracts and integration
 └── profiler/
     ├── controller/        ProfilingRun reconciliation, status, and owned writes
-    ├── evidence/          retained evidence validation and sealed records
+    ├── evidence/          finalization-time validation and retained-record decoding
     │   └── kube/          Kubernetes evidence projection and loading
     ├── kube/              trusted Kubernetes fact and policy readers
     ├── projection/        model/input and execution projections

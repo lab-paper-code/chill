@@ -43,7 +43,7 @@ Required evidence: `go list` for actual imports and source for responsibilities.
 
 `internal/metricobserver` owns the plain observation contract.
 `internal/metricobserver/edgemetrics` imports and implements that contract.
-Profiler controller code consumes the adapter for metric-source fact resolution;
+`internal/profiling/profiler/kube` consumes the adapter for metric-source fact resolution;
 Profiler evidence and worker packages consume only the plain contract and
 result types.
 
@@ -65,7 +65,7 @@ are explicitly insufficient.
 ## What does enabling the Profiler add to the Helm render?
 
 Compared with the default profile, `profiler.enabled=true` plus the review-only
-synthetic transition-observer Node adds:
+`profiler.transitionObserver.observerNodeName=observer-node` value adds:
 
 ```text
 ClusterRole/chill-profiler

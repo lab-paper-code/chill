@@ -10,7 +10,7 @@ DeviceClass power modes declare capabilities. Node-wide power changes need a ded
 
 ## Decision
 
-Run the NodeActuator as a separate privileged DaemonSet operand for each configured actuator family. The operator owns its lifecycle under `ChillSystem`; Helm supplies configuration, RBAC and host-access declarations. Discovery and measurement workers remain unprivileged host-state consumers.
+Run the NodeActuator as a separate DaemonSet operand for each configured actuator family. Host adapters run as root with `privileged: false`, no privilege escalation and a read-only root filesystem; Jetson adds only `SYS_BOOT` and NVIDIA only `SYS_ADMIN` after dropping all capabilities. The operator owns its lifecycle under `ChillSystem`; Helm supplies configuration, RBAC and host-access declarations. Discovery and measurement workers remain unprivileged host-state consumers.
 
 The typed host port exposes `Observe()` and `Apply(target)`. The controller reads desired Node metadata, validates the selected mode and policy, persists transition state, and accepts convergence only after independent read-back and configured settling. Node labels and annotations hold the observed mode, boot ID, generation and last transition.
 

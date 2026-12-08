@@ -181,6 +181,7 @@ CHILL은 자신이 배치한 파드만 관리한다. 다른 파드가 있는 노
 | [실험 관리 SRS](experiments/SRS.md) | 실험 정의와 독립 실행과 단계별 상태, 판정과 정리와 증거를 어떻게 관리하는가? |
 | [Dashboard SRS](dashboard/SRS.md) | 사용자가 CHILL 전반을 웹에서 어떻게 조회와 제어하고 결과와 근거를 확인하는가? |
 | [스케줄러 SRS](scheduler/SRS.md) | 어떤 입력으로 무엇을 판단하고, 실행과 피드백에 어떤 결과를 제공해야 하는가? |
+| [노드 전력 제어 SRS](platform/SRS.md) | NVIDIA GPU 클럭 제어와 호스트 접근, 재시작과 복원은 어떤 계약을 따르는가? |
 | [프로파일링과 Evidence](00_measurement.md) | 어떤 판단 근거를 측정하고 보존하는가? |
 | [구성 선택과 비용](04_configuration_selection.md) | 현재 상태에서 유지 또는 전환 중 무엇을 선택하는가? |
 | [라우팅과 배칭](03_routing.md) | 요청을 어느 인스턴스에 보내고 어떻게 묶어 실행하는가? |

@@ -70,13 +70,13 @@ ORT는 default SessionOptions를 쓰며 실제 threads는 관측한다. CUDA는 
 
 ## Serving과 Profiling
 
-준비는 frozen 모델 files, 전처리 디렉터리와 profile bundle을 materialize한다. startup Config와 native metadata의 모델, 정확한 Node/Pod/container identity를 맞춘다. 측정 image reference를 그대로 사용하며 현재 declaration으로 대입하지 않는다.
+준비는 frozen 모델 files, 전처리 디렉터리와 profile bundle을 materialize한다. startup Config와 native metadata의 모델, 정확한 Node/Pod/container identity를 맞춘다. 서빙 준비는 현재 runtime declaration의 이미지를 동결하고 측정 image reference는 프로파일의 출처로 보존한다. 실제 runtime version과 provider, device, GPU와 모델 파일은 native Ready에서 검증한다.
 
-측정 batch 집합 전체를 동일 startup 순서로 warmup한다. WARMUP_SAMPLE은 startup에만 쓰고 측정은 frozen Dataset을 쓴다. initialized/measured 범위 안 cap 증가는 재시작과 재warmup 없이 정책 ACK로 적용한다.
+서빙 인스턴스는 측정 batch 집합 전체를 동일 startup 순서로 한 번씩 warmup한다. 측정 세션의 인스턴스는 자기 고정 배치 하나를 초기화하고 측정 요청의 횟수만큼 warmup한다. WARMUP_SAMPLE은 startup에만 쓰고 측정은 frozen Dataset을 쓴다. initialized/measured 범위 안 cap 증가는 재시작과 재warmup 없이 정책 ACK로 적용한다.
 
-active profiling은 frozen operatingPoints를 사용한다. 다른 노드 producer가 native `/infer`로 공급하며 sparse, saturation과 utilization phase를 구분한다. 실제 S와 G, TrialID, recordIDs와 units를 보존하고 목표 gap으로 대체하지 않는다.
+프로파일 측정 세션은 Service 주소로 고정 배치 인스턴스에 부하를 주며 포화, 중간과 배치 크기 1의 저부하 수준을 구분한다. 실제 S와 G, recordIDs와 units를 보존하고 목표 gap으로 대체하지 않는다.
 
-utilization 에너지와 독립 idle로 증분 에너지를 도출한다. saturation은 backlogged 인접 batch의 dispatch 표본을 제공한다. phase 사이 공백과 sparse/saturation population은 증분 에너지에 섞지 않는다. 같은 actor post-load idle과 독립 idle도 구분한다.
+세션의 수준별 전력과 부하 뒤 정착한 idle로 노드 전력 모델을 도출한다. 포화 수준은 backlogged 인접 batch의 dispatch 점유 표본과 포화 요청당 에너지를 제공한다. 구체적인 측정과 계산은 [프로파일 측정 세션](profile-session.md)을 따른다.
 
 공유 CPU는 request/limit/quota, 명시 affinity와 threads 선택을 두지 않는다. 실제 CPU, cgroup과 thread는 원시 evidence에 남긴다. memory envelope와 physical GPU, runtime delivery 검증은 유지한다.
 

@@ -21,9 +21,8 @@ Its evaluator uses plain immutable inputs and has no Kubernetes client/imports.
 
 `Compatible` means required trusted declarations match. `Incompatible` means
 trusted static facts conflict. `Unknown` names missing, untrusted, stale,
-ambiguous or unsupported facts. Normal enumeration fails closed for Unknown
-and Incompatible with distinct reasons. An authorized diagnostic Run can probe
-Unknown without promoting reusable capability.
+ambiguous or unsupported facts. ProfilingRun creation fails closed for Unknown
+and Incompatible with distinct reasons.
 
 Missing policy, unresolved access or invalid batch blocks Run creation.
 Pending/Unschedulable, image pull and allocation failures are execution outcomes.

@@ -2,11 +2,11 @@
 
 [Component contracts](README.md) and [Profiling design index](../README.md)
 
-MetricObserver retains typed power/thermal facts for a bounded window. It runs
-only in the model-loaded idle baseline measurement, whose result the power-mode
-transition cost reads. Batch profiles are measured by the session in
-[profile-session.md](../../serving/profile-session.md). Numeric derivation and
-scientific interpretation belong to consumers.
+MetricObserver retains typed power/thermal facts for a bounded window. The
+model-loaded idle baseline Job runs it as a helper process. The transition-cost
+observer also uses the core for bounded power collection. Batch profiles are
+measured by the session in [profile-session.md](../../serving/profile-session.md).
+Numeric derivation and scientific interpretation belong to consumers.
 
 ## Ownership
 
@@ -42,6 +42,9 @@ available for every value. Repeated values remain; no smoothing, discarding,
 threshold inference or energy integration occurs here.
 
 ## End fence and capacity
+
+The idle measurement helper uses the following producer-end fence. The
+transition-cost worker uses bounded `Observe` collection with cancellation.
 
 Observation uses the frozen interval, per-read timeout and event/byte limits.
 After producer completion, a real final power read retries at that interval

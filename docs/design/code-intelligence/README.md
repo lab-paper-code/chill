@@ -18,6 +18,12 @@ Reconcile. Indexes locate candidates without establishing correctness.
 The [golden queries](golden-queries.md) are the regression oracle.
 Update their evidence with intentional implementation changes.
 
+The [external maintainability patterns](external-maintainability-patterns.md)
+reference explains package layout, naming, state ownership, and implementation
+boundaries in Kueue, Volcano, and KEDA, with commit-pinned source examples.
+The [CHILL maintainability candidates](maintainability-candidates.md) document
+retains the deferred Operations client-dependency proposal and its preserved contracts.
+
 ## Workflow and commands
 
 Locate the smallest entry point with source search and `gopls`. Confirm imports

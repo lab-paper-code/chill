@@ -22,11 +22,11 @@
 
 | JSON 필드 | 범위 | 생략 기본값 | 소비 |
 |---|---|---:|---|
-| `capacityGridSteps` | 정수 ≥1 | 20 | 요청률 격자 |
-| `capacityBisectionWidth` | finite (0,1] | 0.005 | width × 처리율에 의한 이분 탐색 종료 |
-| `capacityTailSamples` | 정수 ≥1 | 100 | 설정 분위수의 tail 표본 수 |
+| `capacityGridSteps` | 정수 ≥1 | 20 | offline 용량표 요청률 격자 |
+| `capacityBisectionWidth` | finite (0,1] | 0.005 | offline 용량표의 width × 처리율에 의한 이분 탐색 종료 |
+| `capacityTailSamples` | 정수 ≥1 | 100 | offline 용량표의 설정 분위수 tail 표본 수 |
 
-세 값은 `CapacityInput`에 동결하며 용량 행의 identity에 포함한다. 수치 계약은 [용량표 계획기](analytic-planner.md)를 따른다.
+세 값은 offline 계산의 `CapacityInput`에 동결하며 용량 행의 identity에 포함한다. online 판단은 용량 행을 사용하거나 준비를 기다리지 않는다. 수치 계약은 [피드백 기반 계획기](analytic-planner.md)를 따른다.
 
 | 소유자 | 입력과 현재 경계 |
 |---|---|

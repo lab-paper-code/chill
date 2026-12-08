@@ -20,7 +20,7 @@ Keep one global planner. Freeze reserved scopes and evaluate independent ones. A
 
 ## Consequences
 
-Unknown physical state remains occupied. Independent expansion can proceed outside reservations, while shared physical safety failures such as exclusive CPU overlap still block affected actions. Reservations conservatively include whole Nodes.
+Unknown physical state remains occupied. Independent expansion can proceed outside reservations, while shared physical safety failures such as unavailable memory or accelerator capacity still block affected actions. Reservations conservatively include whole Nodes.
 
 The scheduler specifies [Pod별 실물 자원 장부](../spec/scheduler/SRS.md#pod별-실물-자원-장부), [작업 범위 예약과 효과 반환](../spec/scheduler/SRS.md#작업-범위-예약과-효과-반환), and [예약 범위 밖 판단 지속](../spec/scheduler/SRS.md#예약-범위-밖-판단-지속). Acceptance covers [관측 실패 중 실물 장부 검증](../spec/scheduler/SRS.md#관측-실패-중-실물-장부-검증), [예약 충돌과 효과 반환 검증](../spec/scheduler/SRS.md#예약-충돌과-효과-반환-검증), and [예약 밖 확장과 배분 검증](../spec/scheduler/SRS.md#예약-밖-확장과-배분-검증).
 
