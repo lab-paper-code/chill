@@ -105,7 +105,7 @@ not replaced by code-intelligence checks.
   the relevant design or ADR in the same change.
 - `cmd/**` packages are composition roots; their broad wiring permission does
   not relax internal package direction.
-- Tests, `test/`, `spikes/`, and `hack/` are not architecture merge gates.
+- Tests, `test/`, and `hack/` are not architecture merge gates.
   Measure or test them with their owning mechanisms instead of claiming they
   are enforced.
 
