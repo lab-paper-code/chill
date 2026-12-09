@@ -69,7 +69,7 @@ SLO, 에너지와 생성기 품질과 전력 완전성의 기존 판정 규칙�
 화면과 게시 조회 API는 완료된 실행 결과의 게시를 읽으며 진행 중 상태는 클러스터 리소스 조회로 확인해야 한다. 완료 결과에 연결된 정책과 비교 관계는 실험 정의에서, 판정과 적용 SLO는 정의와 실행 결과의 기록에서 읽고 단계 이름이나 요청률 유사성으로 추측하지 않아야 한다. 정의 없는 과거 게시는 비교 관계를 ‘미기록’으로 표시해야 한다.
 
 설정 소유는 [Configuration Ownership and Freezing Paths](../../adr/0031-configuration-ownership-and-freezing.md), 미확인 자원은
-[Resource Ledger and Scoped Reservations](../../adr/0023-resource-ledger.md)을 따른다. 저장 계약은 캠페인 의존 중 바꾸지 않으며
+[Resource Ledger and Scoped Reservations](../../adr/0023-resource-ledger.md)을 따른다. 저장 계약은 의존하는 실험이 실행 중일 때 바꾸지 않으며
 [Durable Stored-Contract Compatibility](../../adr/0019-durable-stored-contract-compatibility.md)의 단일 reader를 유지한다.
 기존 게시 불변성은 [실험 조회와 저장 계약](../../design/serving/measurement-api.md#실험-조회와-저장-계약)가 정본이다.
 

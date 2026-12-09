@@ -74,7 +74,7 @@ PUT은 `SchedulerSettings`만 받는다. `staticRouting`과 `staticRoutingValida
 
 제어 기록(`SchedulerControlObservation`)은 평가가 고른 target을 실행 전에 버리면(계획한 Node 변경, 구성 변경, 판단 저장 실패) 그 target의 동작을 `discardedActions`(action 객체 목록. 판단의 `target.actions`와 같은 모양)에 남기고 사유를 `error`에 남긴다. 실행한 판단은 비어 있다. tick의 `evaluateNanos`는 그 판단의 평가 하나다.
 
-측정 생성과 삭제, profile 재사용, 공개 Query 응답은 [측정 API](measurement-api.md)에 둔다. ChillServer는 공개 Query route의 인증과 proxy를 소유하며 Query는 Serving 패키지를 import하지 않는다.
+측정 생성과 삭제, 공개 Query 응답은 [측정 API](measurement-api.md)에 둔다. ChillServer는 공개 Query route의 인증과 proxy를 소유하며 Query는 Serving 패키지를 import하지 않는다.
 
 ## 현재 상태와 catalog
 
@@ -112,7 +112,7 @@ round는 호출 시간과 오류, Tick은 판단 처분을 소유한다. `contro
 
 `search.startedAt/finishedAt`은 실제 탐색 UTC 경계, durationNanos는 같은 구간 monotonic이다. examined는 node-plan 수다. 이웃 탐색 evaluated는 초기 keep/empty를 뺀 sweep 평가 수이며 증분 전략의 exactEvaluated는 keep seed와 replay 생략도 포함한 정밀 판정 수다.
 
-증분 surrogateElapsedNanos와 exactElapsedNanos는 search 안의 부분집합이다. 후자는 keep seed, 정밀 funnel과 fallback, backend 후처리를 포함한다. nominal-rate 진단 취소 뒤에도 이미 수행한 시간은 남는다. 탐색하지 않은 기록이나 과거 raw에 시간을 합성하지 않는다.
+증분 surrogateElapsedNanos와 exactElapsedNanos는 search 안의 부분집합이다. 후자는 keep seed, 정밀 funnel과 fallback, backend 후처리를 포함한다. 탐색하지 않은 기록이나 과거 raw에 시간을 합성하지 않는다.
 
 증분 전략의 `search.rounds`는 같은 판단 안에서 후보를 생성한 순회 수이고 `search.supplyCorrection`은 Workload UID별 재생 공급 보정 `c_w`(1 미만만)다. 보정 규칙은 [계획기 설계](analytic-planner.md#탐색과-예산)를 따른다. 평가 수, 시간과 steps는 모든 순회의 합이며 각 step의 `round`가 순회를 구분한다. 앞 순회에서 판정한 계획은 다시 세거나 제외 수에 넣지 않는다. budgetCut과 terminationReason은 마지막 순회의 값이고 각 step의 budgetCut은 잘린 순회의 마지막 점에 붙는다. key, joules, start, fallback, finalists와 funnel 진단은 선택된 정밀 결과를 낸 순회의 값이다.
 
@@ -124,6 +124,6 @@ scheduler history는 `[from,to)` 사건시각을 필터한다. 기본과 asc는 
 
 full은 원본이다. compact는 profile dictionary와 ref를 제공하고 현재 상태의 options와 arrivals를 null, 정확한 count로 투영한다. raw duration 벡터를 생략해도 durationSampleCount를 유지한다. history dictionary는 원본 profile을 유지하며 compact plan의 생략은 원본 기록을 바꾸지 않는다.
 
-summary의 decision은 `at`, `status`, `reasons`(원본 decision과 같은 문자열, 없으면 생략), `targetKeep`(target이 keep 계획이면 true, 다른 계획이면 false, target이 없으면 생략), `keepExpectedJoules`와 `targetExpectedJoules`(저장된 keep/target 후보의 `expectedJoules`, J, keep target은 원본 상세처럼 keep 후보의 값, 저장값이 없으면 생략하고0을 만들지 않음), `evaluationElapsedNanos`(원본 decision의 판단 소요 시간, ns, 0이면 생략)와 `workloads`만 담는다. 후보 본문은 decode하지 않는다. summary의 action은 `id`, `kind`, `node`, `phase`, `startedAt`과 저장된 expected operation의 `workloadUID`(없으면 prepare owner UID, live action과 같은 규칙)와 `workloadUIDs`를 담고 없으면 생략한다. summary의 workloads는 저장 원본 순서와 reason을 유지하고 catalog 재복원으로 바꾸지 않는다. decoded request/client cache는 설정 rolling span을 보유하며 cold scan은 cache lock 밖이다. 과거 문서의 고정 행 수 상한을 적용하지 않는다.
+summary의 decision은 `at`, `status`, `reasons`(원본 decision과 같은 문자열, 없으면 생략), `targetKeep`(target이 keep 계획이면 true, 다른 계획이면 false, target이 없으면 생략), `keepExpectedJoules`와 `targetExpectedJoules`(저장된 keep/target 후보의 `expectedJoules`, J, keep target은 원본 상세처럼 keep 후보의 값, 저장값이 없으면 생략하고0을 만들지 않음), `evaluationElapsedNanos`(원본 decision의 판단 소요 시간, ns, 0이면 생략)와 `workloads`만 담는다. 후보 본문은 decode하지 않는다. summary의 action은 `id`, `kind`, `node`, `phase`, `startedAt`과 저장된 expected operation의 `workloadUID`(없으면 prepare owner UID, live action과 같은 규칙)와 `workloadUIDs`를 담고 없으면 생략한다. summary의 workloads는 저장 원본 순서와 reason을 유지하고 catalog 재복원으로 바꾸지 않는다. decoded request/client cache는 설정 rolling span을 보유하며 cold scan은 cache lock 밖이다.
 
 power 조회는 accepted meter 구성을 atomic하게 고정하고 긴 scheduler 잠금을 기다리지 않는다. 실제 source, raw gap과 coverage가 판정 근거다. 오래된 source를 현재 meter로 대입하거나 결손을0으로 표시하지 않는다.

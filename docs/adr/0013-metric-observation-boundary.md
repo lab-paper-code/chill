@@ -34,5 +34,5 @@ Insufficient capacity rejects the original schedule before work. Do not shorten 
 
 The reusable observer has no dependency on Kubernetes, orchestration or scheduling. Finalization validates raw evidence once and binds Pod UID, target Node, actuation, successful Job completion and finalize time. Execution evidence retains the current schema without container terminal records or Node workload snapshots; retained readers bound bytes and decode.
 
-Required missing evidence remains an explicit admission failure. CHILL does not enable exporter metrics on behalf of a campaign.
+Required missing evidence remains an explicit admission failure. CHILL does not enable exporter metrics on behalf of a measurement request.
 

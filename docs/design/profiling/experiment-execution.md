@@ -171,7 +171,7 @@ publicationID 관계만 사용한다. 단계 이름/요청률로 정책이나 �
 
 Controller/harness 평가 계정에는 DeleteObject를 주지 않는다. CR 삭제가 저장 evidence
 삭제로 이어지지 않는다. Conflict는 새 Run UID가 필요하며 덮어쓰기나 동일-byte
-비교로 복구하지 않는다. Reader 준비 뒤 publisher를 활성화한다.
+비교로 복구하지 않는다.
 저장 교체는
 [Durable Stored-Contract Compatibility](../../adr/0019-durable-stored-contract-compatibility.md),
 화면 해석은

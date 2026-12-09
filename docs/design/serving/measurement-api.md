@@ -51,20 +51,20 @@ planner는 nominal 평균을 유지하고 동일 immutable reference/trial의 si
 
 Bearer TokenReview와 정확한 URL SAR, namespace allowlist와 native resource SAR를 모두 적용한다. POST create는 collection scope, DELETE는 URL 이름의 delete다. 삭제 lookup과 evidence 정리는 owner SA가 수행하며 caller get을 추가 권한으로 요구하지 않는다.
 
-BEO 삭제는 소유와 위치로만 결정하며 저장된 payload를 읽거나 decode하지 않는다. 따라서 이전 schema로 쓴 객체도 삭제할 수 있다. 거절(409 MeasurementInUse)은 네 가지다.
+BEO 삭제는 소유와 위치로만 결정하며 저장된 payload를 읽거나 decode하지 않는다. 거절(409 MeasurementInUse)은 네 가지다.
 
 - 현재 generation을 관측한 terminal 상태(Complete 또는 Failed)가 아니다. ChillServer가 세션의 마지막 기록으로 terminal 상태를 쓰므로 그 전에는 지울 수 없다. 실행 중 세션의 취소는 지원하지 않는다.
-- BEO가 controller인 Run이 결과를 기록하지 않았거나, 그 Run의 Job 또는 Run이 기록한 Pod가 종료되지 않았다. worker가 cleanup 뒤에 raw를 다시 쓸 수 있다. 결과는 `status.evidence`, 현재 generation의 `ExecutionComplete=False`, 또는 `EvidenceVerified=False/EvidenceInvalid`다. 사유는 나열하지 않으므로 이전 Run도 삭제할 수 있다.
+- BEO가 controller인 Run이 있으면 그 Run의 결과와 Job/Pod 종료를 확인한다. 결과 기록은 `status.evidence`, 현재 generation의 `ExecutionComplete=False`, 또는 `EvidenceVerified=False/EvidenceInvalid`다. 세션은 Run을 만들지 않지만 삭제 경로는 소유한 Run도 검사한다.
 - `edge.dacs.io/serving-profile`이 이 BEO profile을 가리키는 살아 있는 serving Pod가 있다. observer가 그 annotation으로 instance를 귀속한다.
 - scheduler가 이 BEO에서 나온 profile을 준비 대상으로 싣고 있다. 준비 대상은 init container가 지울 bundle을 내려받는 instance를 시작할 수 있다. 오류 메시지는 profile ID와 아래 두 단계를 담는다.
 
 준비 대상인 profile의 측정은 두 단계로 지운다. 먼저 BEO에 `chill.dacs.io/measurement-invalid` annotation을 붙인다. catalog는 이 annotation이 있는 측정을 `MeasurementInvalid` issue로 돌리고 profile을 만들지 않으므로, 다음 profile refresh부터 이 BEO의 profile은 준비 대상에서 빠진다. 그 뒤 새 resourceVersion으로 DELETE한다. 새 측정이나 replacement로 현재 지위를 넘긴 BEO는 준비 대상이 아니므로 바로 지울 수 있다.
 
-삭제 대상은 `batch-energy-optimizations/<BEO UID>/`, `serving/profiles/<namespace>/<name>/<BEO UID>/`, 이전 형식이 쓴 `serving/profile-reuse/<namespace>/<name>/<BEO UID>/`, 세션의 동작 비용 기록(`serving/operation-measurements/<Node UID>/<BEO UID>.` 접두), 그리고 BEO가 controller인 각 Run의 `profiling-runs/<Run UID>/` 아래 모든 객체다. 모든 writer는 자기 owner ID 아래에만 쓰고, 끝의 구분자가 다른 UID와의 접두 일치를 막는다. 거절 판정은 scheduler mutation lock 안에서 하고, store 삭제와 native 삭제는 그 lock을 놓은 뒤 scheduler refresh lock만 잡고 한다. refresh는 profile bundle을 쓰므로, 다음 refresh는 native 삭제 뒤에 시작해 이 BEO를 보지 않는다. 주기 refresh는 삭제가 refresh lock을 잡고 있으면 그 tick을 건너뛰어 main loop를 막지 않는다. 실패 뒤 같은 UID/RV 재시도는 남은 객체만 다시 나열해 끝낸다. native 객체가 이미 사라진 측정의 객체는 이 API로 지정할 수 없어 운영자가 지운다.
+삭제 대상은 `batch-energy-optimizations/<BEO UID>/`, `serving/profiles/<namespace>/<name>/<BEO UID>/`, `serving/profile-reuse/<namespace>/<name>/<BEO UID>/`, 세션의 동작 비용 기록(`serving/operation-measurements/<Node UID>/<BEO UID>.` 접두), 그리고 BEO가 controller인 각 Run의 `profiling-runs/<Run UID>/` 아래 모든 객체다. 모든 writer는 자기 owner ID 아래에만 쓰고, 끝의 구분자가 다른 UID와의 접두 일치를 막는다. 거절 판정은 scheduler mutation lock 안에서 하고, store 삭제와 native 삭제는 그 lock을 놓은 뒤 scheduler refresh lock만 잡고 한다. refresh는 profile bundle을 쓰므로, 다음 refresh는 native 삭제 뒤에 시작해 이 BEO를 보지 않는다. 주기 refresh는 삭제가 refresh lock을 잡고 있으면 그 tick을 건너뛰어 main loop를 막지 않는다. 실패 뒤 같은 UID/RV 재시도는 남은 객체만 다시 나열해 끝낸다. native 객체가 이미 사라진 측정의 객체는 이 API로 지정할 수 없어 운영자가 지운다.
 
 ## Scheduler의 d 선택
 
-정확한 Node UID, 모델, mode, path, batch와 profile ID별 선택 순서는 profile의 세션 포화 수준 점유 표본 중앙값, configured `defaultDispatchOccupancyNanos`다. scalar default는 모든 batch 공통이다. 운영값은 `round(max(value,0))`다. 서빙 관측으로 d를 갱신하거나 별도 점유 조회 route를 두지 않는다.
+정확한 Node UID, 모델, mode, path, 배치 상한(`MaxBatch`)과 profile ID별 선택 순서는 해당 배치의 세션 포화 수준 점유 표본 중앙값, configured `defaultDispatchOccupancyNanos`다. 선택한 d는 그 인스턴스가 실행하는 모든 배치에 공통이다. 운영값은 `round(max(value,0))`다.
 
 private `GET /api/v1/scheduler/catalog-read`는 accepted catalog와 reporting을 제공한다. 결정 snapshot은 선택한 d를 포함한다.
 

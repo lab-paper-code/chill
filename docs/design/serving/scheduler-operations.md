@@ -55,7 +55,7 @@ CHILL이 physical instance를 고르고 EdgeMesh가 전달한다. Pod마다 Pod-
 
 UID label은 UID와 현재 label을 test하는 JSON Patch다. unrelated status/RV 변동으로 UID proof를 대체하지 않는다. 다른 binding을 임의 수정하지 않는다.
 
-옛 profile이 현재 catalog에서 제외돼도 물리 관측은 mounted startup Config와 exact identity로 계속한다. 검증된 빈 요청 관측은 executor-local recovery fence를 해제할 수 있지만 새 routing과 Execute 적격성을 부여하지 않는다. 과거 요청 영향 구간과 현재 fence의 종료도 구분한다.
+profile이 현재 catalog에서 제외돼도 물리 관측은 mounted startup Config와 exact identity로 계속한다. 검증된 빈 요청 관측은 executor-local recovery fence를 해제할 수 있지만 새 routing과 Execute 적격성을 부여하지 않는다. 과거 요청 영향 구간과 현재 fence의 종료도 구분한다.
 
 native DecisionID만 다르면 PolicyAckPending으로 실제 Ready와 정책을 보존한다. route는 양수 목적지에만 policy write와 ACK를 요구한다. 철회된 dead executor에 새 ACK를 요청해 정상 목적지의 handoff를 막지 않는다.
 
@@ -126,7 +126,7 @@ opcost는 승인 Node에서 production primitive를 순차 Measure한다. ID는 
 
 ## 측정 인스턴스
 
-[프로파일 측정 세션](profile-session.md)은 서빙의 준비 동작으로 프로파일 없는 고정 배치 인스턴스를 띄운다. `Instance.Profile`이 없고 native mode가 `profiling`이며 `Policy.FixedBatchSize`가 양수인 준비 요청이 측정 인스턴스다. 그 밖의 프로파일 없는 준비 요청은 지금처럼 거절한다.
+[프로파일 측정 세션](profile-session.md)은 서빙의 준비 동작으로 프로파일 없는 고정 배치 인스턴스를 띄운다. `Instance.Profile`이 없고 native mode가 `profiling`이며 `Policy.FixedBatchSize`가 양수인 준비 요청이 측정 인스턴스다. 그 밖의 프로파일 없는 준비 요청은 거절한다.
 
 | 항목 | serving 인스턴스 | 측정 인스턴스 |
 |---|---|---|

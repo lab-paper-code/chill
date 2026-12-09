@@ -14,7 +14,7 @@ Run the NodeActuator as a separate DaemonSet operand for each configured actuato
 
 The typed host port exposes `Observe()` and `Apply(target)`. The controller reads desired Node metadata, validates the selected mode and policy, persists transition state, and accepts convergence only after independent read-back and configured settling. Node labels and annotations hold the observed mode, boot ID, generation and last transition.
 
-ProfilingRun consumes established state. Campaigns and serving operations request independent transitions under [Transition Ownership Boundary](0018-transition-ownership-boundary.md). There is no Run-owned hold/restore lifecycle or actuator coordination Lease.
+ProfilingRun consumes established state. ChillServer measurement sessions and serving operations request independent transitions under [Transition Ownership Boundary](0018-transition-ownership-boundary.md).
 
 Jetson NVPModel and NVIDIA clock adapters have separate host tooling and privileges. Jetson restart behavior follows [Power-Mode Reachability Boundary](0017-power-mode-reachability-boundary.md).
 

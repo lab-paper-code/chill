@@ -1,6 +1,6 @@
 # Architecture Decision Records
 
-These records describe active boundaries. Retained-evidence decisions state their scope explicitly.
+These records describe active boundaries.
 
 - [Go and Kubebuilder Scaffold](0001-go-kubebuilder-scaffold.md)
 - [API Group and Version](0002-api-group-and-version.md)
@@ -26,7 +26,6 @@ These records describe active boundaries. Retained-evidence decisions state thei
 - [Current-Demand Control and a Fixed Energy Comparison Period](0025-two-tempo-control.md)
 - [Finished Measurement Jobs, Pods and Retained Evidence](0026-finished-measurement-pods.md)
 - [Live Manual Admission and Confirmed Reservation Release](0027-manual-operation-admission.md)
-- [Identified Idle Acceptance for Retained Dispatch Occupancy Evidence](0028-identified-idle-acceptance.md)
 - [Observation Evidence API Streams](0030-observation-evidence-api-streams.md)
 - [Configuration Ownership and Freezing Paths](0031-configuration-ownership-and-freezing.md)
 - [EvaluationRun Execution Boundary](0032-experiment-execution-boundary.md)

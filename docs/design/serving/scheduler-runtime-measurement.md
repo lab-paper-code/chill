@@ -87,7 +87,7 @@ catalog는 측정 요청마다 저장한 세션 결과 객체 하나를 읽는�
 
 ## 실제 S와 G의 조건부 법칙
 
-S는 Go runner IPC 교환 전체, G는 직전 교환 종료부터 다음 교환 시작까지 같은 monotonic clock의 경과다. runner는 초기화한 모든 batch 크기를 warmup한 뒤 ready를 보내므로 ready 시각이 첫 anchor다. 첫 교환도 G를 가진다. G가 없는 옛 기록(시작 후 첫 실행)은 hydration에서 버리고 그 수를 센다. 각 표본은 측정 요청 UID와 결합을 유지한다.
+S는 Go runner IPC 교환 전체, G는 직전 교환 종료부터 다음 교환 시작까지 같은 monotonic clock의 경과다. runner는 초기화한 모든 batch 크기를 warmup한 뒤 ready를 보내므로 ready 시각이 첫 anchor다. 첫 교환도 G를 가진다. G가 없는 기록은 hydration에서 버리고 그 수를 센다. 각 표본은 측정 요청 UID와 결합을 유지한다.
 
 ready actor는 ready 직전에 warmup service를 마쳤으므로 마지막 service 종료 age를 항상 가진다. native runner는 ready 시각을 마지막 종료로 두고, observer와 ChillServer 재시작 뒤 runtime은 native가 보고한 age를 그대로 쓴다. ready인데 age가 없는 instance와 G가 없는 실행 중 교환은 `UnknownNativeServiceEnd` 사유가 되어 측정 없음과 같은 경로로 처리된다. gap을 대신 고르지 않는다. 아직 실행 중이 아닌 option과 준비 중 instance는 Workload 부하가 정하는 gap(도착률 λ에서 1/λ)으로 질의한다. replay에서 prepare가 끝나면 그 시각이 마지막 종료이고, capacity 창의 합성 actor는 창 replay 시작에 ready다.
 

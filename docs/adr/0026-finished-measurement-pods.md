@@ -16,7 +16,7 @@ Apply the evidence-first rule to transition-cost attempts. Evidence Store initia
 
 Failed/non-accepted executions retain diagnostics. `profiler.failedJobRetentionSeconds` defaults to 86400 seconds and accepts 1 through 604800. Set their Job TTL only after recording the final outcome; never set measurement Job TTL at creation.
 
-Do not retrofit markers or diagnostic TTL onto markerless terminal records. Removing their legacy Jobs requires an explicit operation preserving the binding/read path. Measurement cleanup does not delete measurement objects or stored evidence.
+Do not retrofit markers or diagnostic TTL onto markerless terminal records. Removing their Jobs requires an explicit operation preserving the binding/read path. Measurement cleanup does not delete measurement objects or stored evidence.
 
 ## Consequences
 

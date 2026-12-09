@@ -20,7 +20,6 @@
 | [관측과 증거 API](observability-split.md) | 요청과 catalog 기록, 보존, 원시 내보내기 |
 | [피드백 기반 계획기](analytic-planner.md) | 시간 회계, 후보 평가, 탐색과 에너지 비교 |
 | [인스턴스 전달과 수동 작업](scheduler-operations.md) | Pod-bound Service, 원자 작업과 운영 수용 |
-| [프로파일과 서빙의 차이 분석](profile-serving-equivalence-plan.md) | 옛 프로파일과 서빙의 실행시간, 이미지, 유휴 전력 차이 |
 | [프로파일 측정 세션](profile-session.md) | 프로파일의 내용, 서빙 동작으로 하는 측정, 전력 모델 |
 | [제어 루프 비용과 수용 계획](control-loop-cost-and-acceptance-plan.md) | 전체 Tick 비용·정상 배치 적용·executor 교대 뒤 공식 실수용 |
 

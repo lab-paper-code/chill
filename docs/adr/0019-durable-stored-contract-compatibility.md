@@ -16,7 +16,7 @@ An operator deletes affected working objects that current readers cannot decode.
 
 Every writer keys a stored object under its own owner ID. BatchEnergyOptimization deletion therefore decides what to remove from native UIDs and those keys, never by decoding stored payloads, so an object the current reader rejects stays deletable.
 
-Change a stored contract at most once per work unit, outside campaigns that depend on it. Avoid version bumps without a reader requirement.
+Change a stored contract at most once per work unit, outside measurements and experiments that depend on it. Avoid version bumps without a reader requirement.
 
 Finalization validates raw execution evidence once. Retained execution readers bound object bytes and decode the current schema. Contract cutovers never rewrite archived scientific raw records or published results.
 
@@ -24,5 +24,5 @@ An undecodable object must reach one operator-visible terminal outcome. Profilin
 
 ## Consequences
 
-Re-running a measurement recovers disposable working state. An unbounded reconcile loop on undecodable evidence is a defect because it blocks the owning campaign.
+Re-running a measurement recovers disposable working state. An unbounded reconcile loop on undecodable evidence is a defect because it blocks the owning measurement.
 

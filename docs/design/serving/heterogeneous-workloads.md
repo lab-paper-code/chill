@@ -82,7 +82,7 @@ ORT는 default SessionOptions를 쓰며 실제 threads는 관측한다. CUDA는 
 
 ## 저장과 지원 범위
 
-RunConfig, CurvePlanSpec과 raw는 모델 files, 전처리, Dataset과 Actor, 실제 runtime metadata와 trial을 동결한다. 현행 reader는 owner source의 단일 schema를 사용한다. [Durable Stored-Contract Compatibility](../../adr/0019-durable-stored-contract-compatibility.md)를 따른다.
+세션 결과의 `SessionCondition`과 실행기 보고가 모델 files, 전처리, Dataset과 Actor, 실제 runtime metadata를 보존한다. 카탈로그는 이 조건을 `CurvePlanSpec` 형태로 투영해 서빙에 제공한다. 모델 적재 유휴 기준선의 실행 입력은 RunConfig에 동결한다. 현행 reader는 owner source의 단일 schema를 사용한다. [Durable Stored-Contract Compatibility](../../adr/0019-durable-stored-contract-compatibility.md)를 따른다.
 
 모델과 전처리, Dataset 예제는 [catalog sample](../../../config/samples/catalog/README.md)에 있다. 실제 image와 architecture, CUDA와 RKNN 지원은 runtime declaration과 [image recipe](../../../build/docker/firstfloor.Dockerfile)로 확인한다. 과거 장비 smoke를 현재 전체 지원이나 SLO 보증으로 사용하지 않는다.
 

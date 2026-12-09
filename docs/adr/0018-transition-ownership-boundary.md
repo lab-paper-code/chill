@@ -8,7 +8,7 @@ Accepted
 
 A power-state transition is an independent operation. A ProfilingRun declares an established-state precondition and starts only after independent read-back confirms it. The Run consumes the observed state without causing, holding or restoring its transition.
 
-Campaigns select transitions and measurements from their current projection. Multiple Runs may share one established state. Returning to a previous state requires a new desired-mode request.
+ChillServer measurement sessions and serving operations request transitions from current observed state. Multiple Runs may share one established state. Returning to a previous state requires a new desired-mode request.
 
 The dedicated actuator owns host mutation, typed apply/read-back and the transition's terminal outcome under [Node Power Actuation Boundary](0015-node-power-actuation-boundary.md). A failed request records actual observed state and terminates. Adapter-local failure restoration retains its own bounded safety responsibility.
 

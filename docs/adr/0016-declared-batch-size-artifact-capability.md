@@ -6,7 +6,7 @@ Accepted
 
 ## Context
 
-Batch discovery measures one immutable artifact and execution path. The selected firstfloor maximum and any finite artifact capability bound the candidate domain.
+A measurement session measures one immutable artifact and execution path. The selected firstfloor maximum and any finite artifact capability bound the candidate domain.
 
 ## Decision
 
@@ -14,21 +14,19 @@ RKNN artifacts declare `ModelArtifact.input.tensors`: unique runtime names, supp
 
 Derived artifacts declare their conversion-fixed batch set in `ModelArtifact.derivation.declaredBatchSizes`. Canonical artifacts have no derivation or finite artifact batch set.
 
-BatchEnergyOptimization selects powers of two up to the resolved firstfloor `MaxBatchSize`, intersected with finite artifact declarations when present. Batch one is required. The immutable curve plan freezes the ordered domain, input contract and conversion source. Current mutable facts do not reproject an existing plan.
+BatchEnergyOptimization requests a ChillServer measurement session. The resolved domain contains powers of two up to firstfloor `MaxBatchSize`, intersected with finite artifact declarations when present. Batch one is required. Preparation resolves and freezes the execution inputs used by that session.
 
-Use one three-trial batch-one model-loaded-idle baseline, followed by three active trials at each batch in ascending order. Each trial owns its ProfilingRun and Job. Active trials satisfy their elapsed-time and SLO-derived sample floors.
+At each batch size, the session prepares a profiling-mode instance, runs saturation and mid levels through the serving Service path, and removes the instance. Batch one also has a sparse level. The load runs in a Job; the session does not create child ProfilingRuns.
 
-Serving, active and idle share one actor startup recipe, warming only `[1]`. Higher-batch cold execution occurs in the measurement window. Workers validate runtime metadata against frozen delivery inputs.
+Runner initialization warms every initialized batch size. A session instance initializes only its measured batch size. Runtime metadata must agree across the session's instances.
 
-Domain exhaustion, expected execution OOM and the measurement-budget boundary stop discovery without retry. OOM requires actual runtime execution without an explicit infrastructure disruption; exit 137 alone is insufficient. Preserve the contiguous prefix whose active trials and common idle baseline are complete.
+The session observes model-loaded idle power after its final load. Level completion uses the SLO-derived service-record floor and minimum power window.
 
-Known transient Node/Pod infrastructure failures use `retryLimit` in the range 0–10 at the same batch. Exhausted infrastructure retries, generic crashes, model errors, invalid evidence and unknown failures produce `Failed`, retaining completed raw evidence without publishing a completed-prefix profile.
-
-`DiscoveryResult` records measured batches, the stop and optional energy. Stops are `OOM`, `MeasurementBudgetExceeded` or `DomainExhausted`. A boundary records the failed batch, mode, attempt, Run and diagnostic. Partial trials at the boundary remain raw evidence without contributing a profile. A batch-one boundary leaves no usable prefix.
+`SessionResult` preserves the measured batches and optional `SessionStop` with batch, class and reason. Stop classes are `CapacityLimit`, `NotServable` and `NotMeasured`; reaching the largest batch leaves the stop absent. A capacity or service limit preserves preceding measured batches. A boundary at batch one leaves no usable prefix and fails the request. Execution failures retain their original error sentence in request status.
 
 ## Consequences
 
-`Complete` reports discovery completion; consumers still check whether a usable profile exists. Budget exhaustion describes the frozen measurement budget.
+`Complete` reports session completion; consumers still check the stored result's usable batches and identified values.
 
-Discovery continues through a local energy minimum and an SLO-infeasible batch one. Existing plans, raw trials and finalized results remain immutable under [Durable Stored-Contract Compatibility](0019-durable-stored-contract-compatibility.md).
+Session results remain immutable under [Durable Stored-Contract Compatibility](0019-durable-stored-contract-compatibility.md). The [measurement specification](../spec/00_measurement.md) owns level admission, power fitting and profile-use requirements.
 

@@ -147,11 +147,10 @@ bounded decode다. 브라우저는 scientific admission이나 profile 유효성�
 
 Measured runtime image/version은 현재 semantic condition이다. Collection policy,
 observer/window/meter와 warmup domain은 별도 provenance다. 현재 실패/partial,
-replacement와 reuse lineage는 별개다. 채택 catalog의 실제 선택이 사용 중의 근거이며
-최신 실패를 옛 성공으로 숨기지 않는다.
+replacement는 별개다. 채택 catalog의 실제 선택이 사용 중의 근거이며
+최신 실패를 과거 성공으로 숨기지 않는다.
 
-현재 allocation은 GPUUUID/memoryBytes다. 삭제된 CPU allocation/thread fields를
-요구하지 않는다. 실제 CPU 환경 관측은 원본 범위에서 보존한다.
+현재 allocation은 GPUUUID/memoryBytes다. 실제 CPU 환경 관측은 원본 범위에서 보존한다.
 
 Summary-v1/v2는 표시용 dictionary projection이다. 정밀 값/null/zero와 관계를 복원하고
 원래 measurement 정책을 바꾸지 않는다. Decoder는 응답당 2,000,000 logical nodes와
@@ -162,12 +161,6 @@ Summary-v1/v2는 표시용 dictionary projection이다. 정밀 값/null/zero와 
 요청 실행 실패와 result 파일 오류는 독립이다. Passport 202는 대기이며 null을 0으로
 보이지 않는다. 목표 총수가 없으면 진행률/ETA를 만들지 않는다.
 
-Signed 관측 median/IQR/분위수/negativeFraction과 실제 scheduler의
-채택 d/provenance를 구별한다. Runtime image를 포함한 현재 identity/source로 연결한다.
-기간 상한은 서버 값을 따르며 400에 원 code와 직전 적용 기간을 보존한다.
-
-Capacity는 현재 입력/설정과 계산된 μ/κ, grid/bisection 원 순서를 표시한다.
-단위 변환만 하고 브라우저에서 재계산하지 않는다. Pending null과 Built zero는 다르다.
 Operation 결과의 단계 수를 채택률로 번역하지 않으며 상태/근거의 미매칭도 남긴다.
 
 조건별 raw export, standalone Run 생성, 추가 관리 API가 현재 handler에 없으면
@@ -206,5 +199,4 @@ URL UID가 조회 UID와 다르면 수정/중지/재실행/반환을 차단하�
 복사는 알려진 폐기 필드만 제외해 공개하며 지원 확장필드/정밀 JSON을 조용히 버리지 않는다.
 
 게시 선택/구간/서비스/offset은 URL로 보존한다. 기록은 원래 API 구간/페이지/coverage와
-당시 정의를 사용하며 최신 상태로 과거 결손을 채우지 않는다. Reader 준비 뒤 publisher를
-활성화한다.
+당시 정의를 사용하며 최신 상태로 과거 결손을 채우지 않는다.

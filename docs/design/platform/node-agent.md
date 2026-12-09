@@ -123,9 +123,3 @@ provenance이며 terminal container/Node workload snapshot은 없다. 과거 스
 관측 프로세스는 blocking 파일 잠금으로 이전 소유자 종료를 기다린다. 장애 시 storage
 session timeout까지 대기할 수 있다. Process는 모든 stream을 올린 과거 시간대를 기억하며
 실패하면 같은 시간대를 다시 시도한다. 기존 immutable winner는 덮어쓰지 않는다.
-
-## 보류한 이미지 분리
-
-Go worker 바이너리와 runtime image 분리는 보류한 설계다. 현재 Dockerfile은 worker와
-서버 바이너리를 runtime image 안에 빌드/복사한다. 분리 완료나 기존 측정과의 신원
-동등성을 주장하지 않는다. d 재측정 영향은 실행 변경 전에 결정한다.

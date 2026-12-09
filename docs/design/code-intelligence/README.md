@@ -18,9 +18,6 @@ Reconcile. Indexes locate candidates without establishing correctness.
 The [golden queries](golden-queries.md) are the regression oracle.
 Update their evidence with intentional implementation changes.
 
-The [external maintainability patterns](external-maintainability-patterns.md)
-reference explains package layout, naming, state ownership, and implementation
-boundaries in Kueue, Volcano, and KEDA, with commit-pinned source examples.
 The [CHILL maintainability candidates](maintainability-candidates.md) document
 retains the deferred Operations client-dependency proposal and its preserved contracts.
 
@@ -95,7 +92,7 @@ still need the authorities above. See [CodeGraph](codegraph.md).
 
 ### Optional Graphify setup
 
-Recorded project setup:
+Local setup:
 
 ```sh
 uv tool install --python 3.12 graphifyy==0.9.97

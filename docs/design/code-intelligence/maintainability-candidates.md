@@ -1,7 +1,7 @@
 # CHILL 유지보수성 개선 후보: Before / After
 
 상태: 검토용 제안.
-[외부 프로젝트 참고 문서][R1]에서 추출한 분리 방식과 네이밍을 CHILL의 현재 코드에 대입했다.
+Operations의 객체 client 전달 방식을 검토한다.
 Before는 소스에서 확인한 구조다. After의 경로와 이름, 기대 효과는 **[INFERENCE]**인 설계 제안이다.
 구현 범위와 최종 이름은 후보를 작업으로 선택할 때 확정한다.
 
@@ -43,7 +43,7 @@ Pod 생성, UID 조건 삭제, routing 저장 등은 이미 Operations 역할 �
 - typed-nil 거부, UID precondition, optimistic patch, finalizer와 404 확인, Runtime retirement 순서를 유지한다.
 
 전달용 인터페이스 제거는 단순화 효과가 있다. 현재 객체 접근 권한과 Kubernetes 의존성은 그대로이며, 테스트의 연결 방식까지 바꾸는 비용을 포함해 보류한다.
-참고한 외부 특징: [KEDA의 생성 위치와 실제 의존성 전달][R4]. 현재 조립 위치는 이미 명시적이며, 이 사례는 배치 방식의 참고다.
+참고 사례인 [KEDA v2.21.0의 operator 조립 코드][R4]는 `NewScaleHandler(...)`로 만든 handler를 reconciler의 `ScaleHandler` 필드에 전달한다. CHILL의 현재 조립 위치도 명시적이며, 이 사례는 생성과 의존성 전달을 한곳에 두는 방식의 참고다.
 
 ## 유지할 구조와 구현 시 확인 범위
 
@@ -54,8 +54,7 @@ Pod 생성, UID 조건 삭제, routing 저장 등은 이미 Operations 역할 �
 Go 구현 변경은 관련 focused test와 저장소의 lint, test, architecture 규칙을 적용한다.
 동작 테스트와 live cluster 검증은 구현 작업에서 수행한다.
 
-[R1]: external-maintainability-patterns.md
-[R4]: external-maintainability-patterns.md#4-keda-공급자-구현을-공통-계약으로-연결한다
+[R4]: https://github.com/kedacore/keda/blob/626ded5d783108bedf647e20bbc83f8e458e02e4/cmd/operator/main.go#L294-L305
 [S11]: ../../../internal/serving/operations/dependencies.go
 [S12]: ../../../internal/serving/operations/operations.go
 [S13]: ../../../cmd/chill-server/scheduler_wiring.go

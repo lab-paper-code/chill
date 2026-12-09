@@ -29,7 +29,7 @@ Use the shared pure evaluator in `internal/modelcompat`:
 
 Both `Unknown` and `Incompatible` exclude a state from configuration enumeration. Compatibility establishes static execution support. Profile admission, SLO feasibility and current Kubernetes eligibility require separate evidence.
 
-Do not persist derived `compatibleClasses` or inverse class/model indexes. Evaluate the catalog cross-product at decision time.
+Evaluate artifact, class and runtime compatibility at decision time without persisting inverse class/model indexes.
 
 ## Consequences
 

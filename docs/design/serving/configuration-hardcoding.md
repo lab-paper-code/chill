@@ -36,8 +36,6 @@
 | `ModelLoadedIdleBaseline.spec.pointPolicy` | 해당 측정이 최소 반복 수와 신뢰수준을 소유. 최소 반복 수 ≥2, attempt limit은 최소 반복 수 이상 |
 | 전환 측정의 `acceptedCountTarget` | 방향별 정수 ≥2이며 attempt limit 이하 |
 
-전역 `energyConfidenceLevel` 또는 `profileConfidenceLevel` 별칭은 없다. Profile은 실제 유도에 쓴 신뢰수준을 기록한다.
-
 ## 기동 설정
 
 기존 cluster stream의 `server-start`가 실제 프로세스 시작 시각, Pod 신원과 선택한 `sourceIntervalNanos`, `profileIntervalNanos`를 기록한다. chart 기본값은 각각 1초와 1분이며 운영자가 바꾼 값도 실제 선택값으로 남긴다. 기록 실패 시 기동 실패 계약을 유지한다.
@@ -48,7 +46,7 @@ Node sampling과 batch cadence의 출처는 배포 설정이다. `sampledAt`과 
 
 ## Dispatch occupancy
 
-The scheduler ConfigMap has no occupancy policy block; the strict decoder rejects a top-level `dispatchOccupancy` key. The dispatch occupancy d for an exact Node UID, model, mode, path, batch and profile ID is the median of the profile's session saturation-level occupancy samples, else `settings.defaultDispatchOccupancyNanos` (including zero). The scalar default applies to every batch. Serving observations do not change d.
+점유 d의 출처와 선택은 [측정 API](measurement-api.md#scheduler의-d-선택)를 따른다.
 
 ## 실험과 환경 입력의 동결
 
@@ -58,7 +56,7 @@ conductor는 이 입력을 `binding.config`와 schedule에 보존하고 실행 �
 
 registry, 실제 Node, runner와 외부 endpoint는 기존 배포/환경 입력으로 제공한다. 런타임 선언은 image와 inspection 사실을 함께 보존한다. 주소만 바꿔 같은 검증 사실로 취급하지 않는다. 정적 YAML의 JSON 참조를 자동 해석하지 않는다.
 
-coverage helper의 목표 선택은 curve와 evidence schema를 비교하며 runtime image를 역사 metadata로 보존한다. 제품 profile 선택은 측정 image와 runtimeVersion을 적용 조건에 포함한다. 두 선택 경계는 각 소비자의 source를 따른다. Query의 현재 측정 참조를 사용하며 과거 variant의 성공을 찾아 현재 셀을 채우지 않는다.
+제품 profile의 실행 조건과 현재 측정 선택은 [실행기와 측정](scheduler-runtime-measurement.md#조건과-현재-측정-선택)을 따른다. 준비는 현재 선언된 실행 이미지를 쓰고 측정 이미지는 출처로 보존한다.
 
 같은 runtime scope의 execution declaration은 문서 순서에서 마지막 matching 선언을 사용한다. 메모리 안전 정책의 제외와 측정 실패 원문은 보존하며, 조건이 달라지거나 미상이면 과거 OOM을 현재 사실로 확정하지 않는다.
 

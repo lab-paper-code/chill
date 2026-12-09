@@ -24,5 +24,5 @@ Accepted
 
 프로파일의 service 분포는 정책과 독립적으로 재사용한다. Definition, 요청, native protocol, scheduler 입력, 관측과 평가 결과에 같은 적용 정책을 전달한다.
 
-[Durable Stored-Contract Compatibility](0019-durable-stored-contract-compatibility.md)와 [Configuration Ownership and Freezing Paths](0031-configuration-ownership-and-freezing.md)를 따른다. 과거 필드 부재를 현재 `Reject`나 큐 상한 1024로 소급 해석하지 않는다. 의존 캠페인 사이에 작업용 객체를 정리하며 게시된 과학 원문은 변경하지 않는다.
+[Durable Stored-Contract Compatibility](0019-durable-stored-contract-compatibility.md)와 [Configuration Ownership and Freezing Paths](0031-configuration-ownership-and-freezing.md)를 따른다. 과거 필드 부재를 현재 `Reject`나 큐 상한 1024로 소급 해석하지 않는다. 의존하는 측정과 실험이 없는 때에 작업용 객체를 정리하며 게시된 과학 원문은 변경하지 않는다.
 

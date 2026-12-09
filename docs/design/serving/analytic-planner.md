@@ -55,13 +55,13 @@ q는 service 시작이 아직 관측되지 않은 pending, queued, deferred 요�
 
 ## 분배
 
-profile의 양의 `RoutingWeight`는 빠른 관측 support에서 도출한 상대 분배값이다. 분배가 켜져 있으면 에너지와 physical ID의 안정적인 순서로 합 1000인 정수 weight를 구성한다. 꺼져 있으면 현재 weight와 새 option의 configured weight를 사용한다. 요청 에너지도 이 정수 weight를 소비한다.
+상대 분배값은 허용 배치별 `배치 크기 / 가장 짧은 관측 처리 시간`의 최댓값(`capacityThroughput`)이다. 판단마다 프로파일에서 계산하며 SLO 처리율 보증으로 쓰지 않는다. 분배가 켜져 있으면 에너지와 physical ID의 안정적인 순서로 합 1000인 정수 weight를 구성한다. 꺼져 있으면 현재 weight와 새 option의 configured weight를 사용한다. 요청 에너지도 이 정수 weight를 소비한다.
 
 ### 디스패치 점유
 
-현행 점유 d는 프로파일 세션이 포화 수준에서 모은 배치별 점유 표본(요청 하나가 실행기를 차지한 ns)에서 얻는다.
+점유 d는 runner 처리 시간 이외에 요청 하나가 실행기를 차지하는 시간이다.
 
-배치당 선택은 프로파일의 세션 포화 수준 점유 표본 중앙값, 없으면 configured `defaultDispatchOccupancyNanos`다. Node UID, 모델, 전력모드, 실행 경로, batch, profile ID를 맞춘다. 운영값은 0 이상으로 clamp하고 반올림한다. 서빙 관측으로 d를 갱신하지 않는다.
+인스턴스의 배치 상한(`MaxBatch`)에 해당하는 프로파일 세션 포화 수준 점유 표본 중앙값을 쓰고, 없으면 configured `defaultDispatchOccupancyNanos`를 쓴다. Node UID, 모델, 전력모드, 실행 경로, 배치 상한, profile ID를 맞춘다. 운영값은 0 이상으로 clamp하고 반올림한다. 같은 인스턴스의 처리율 계산과 재생은 이 d를 모든 실행 배치에 적용한다.
 
 rate 계산의 처리율 추정은 측정 batch별 `b/(profileMean(b)+b×d)`의 최댓값이며 replay는 시작한 실제 batch마다 `batch size×d`를 한 번 더한다. 저비용 service 항은 gap의 조건부 SLO 분위수에 batch 점유를 더한다. 실행 중인 인스턴스의 gap은 현재 idle 나이다. 아직 실행하지 않은 option은 Workload 계획 요청률 λ가 뜻하는 평균 idle 구간 1/λ(Poisson 도착에서 빈 실행기가 기다리는 평균)에서 같은 방식으로 질의한다. λ=0은 그 극한인 가장 긴 gap이다. 분위수가 식별되지 않으면(기록이 표본 하한보다 적음) profile 부재와 같은 `MissingConditionalService`다. 분배값, 처리율 추정과 실제 지연은 각각의 의미를 유지한다.
 

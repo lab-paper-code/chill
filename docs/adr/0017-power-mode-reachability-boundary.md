@@ -20,7 +20,7 @@ Read-back checks configured power-gating masks as well as the reported mode. A t
 
 ## Consequences
 
-Campaigns may request catalogued modes across boot-mask classes, subject to actual actuator support and observed convergence.
+Measurement and serving operations may request catalogued modes across boot-mask classes, subject to actual actuator support and observed convergence.
 
 A host restart interrupts all Pods on that Node. CHILL's measurement admission and serving reservations control its own operations under [Workload Pool Membership Boundary](0022-workload-pool-membership-boundary.md); they do not protect arbitrary external workloads from a requested reboot.
 

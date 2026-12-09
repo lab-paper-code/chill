@@ -62,7 +62,7 @@ written final 없는 assigned는 RestartDrain으로 복원하고 요청을 재�
 
 actor-empty CLEAR는 현재 inference fence만 푼다. 독립 prepare/power/route/cleanup effect나 과거 late-tail influence를 지우지 않는다. buffered HTTP가 늦게 접수되면 영향은 실제 late 완료까지 연장되고 끝을 모르면 UNKNOWN/open이다. 정확한 종료는 별도 historical 경계를 만들 수 있다.
 
-성공 Create의 API Pod UID는 이미 존재하던 crash root와의 관계를 보존해 새 executor에 옛 영향을 전파하지 않는다. 이후 unclean boot의 새 root와 정상 Ready/owner 검사는 면제하지 않는다.
+성공 Create의 API Pod UID는 이미 존재하던 crash root와의 관계를 보존해 새 executor에 그 영향을 전파하지 않는다. 이후 unclean boot의 새 root와 정상 Ready/owner 검사는 면제하지 않는다.
 
 정상 종료는 신규 admission 중지, producer join, pending final drain, Sync/Close, durable clean marker, flock release 순이다. clean은 memory-only tail 없음만 뜻한다.
 

@@ -40,8 +40,9 @@ immutable observed evidence. Shared names do not merge owners or phases.
 
 Runtime image/version remain measured performance identity. Collection windows,
 observers, meters and initialization/warmup domains are normalized separately
-by `profiling/derivation.PerformanceCondition`. Serving launches the measured
-frozen actor; recovery does not substitute a newly selected image.
+by `profiling/derivation.PerformanceCondition`. Serving freezes the current
+runtime declaration's image and preserves the measured image as provenance.
+Native Ready checks actual runtime version, provider, device, GPU and model files.
 
 Retain producer/source identity, verification depth, scope, mutable snapshot
 context and derivation rule. Artifact, runtime image and host ABI are distinct.

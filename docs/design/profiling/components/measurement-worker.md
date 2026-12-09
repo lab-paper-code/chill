@@ -152,5 +152,3 @@ finalization against the recorded Job.
 
 Contract replacement follows
 [Durable Stored-Contract Compatibility](../../../adr/0019-durable-stored-contract-compatibility.md).
-Old working objects are replaced deliberately. There is no dual reader or
-rewrite of archived scientific raw.
