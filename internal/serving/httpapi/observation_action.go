@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"encoding/json"
+	"strings"
 	"time"
 
 	servingstate "github.com/lab-paper-code/chill/internal/serving/state"
@@ -43,7 +44,8 @@ func ProjectAction(action observation.SchedulerActionObservation) (*live.ActionE
 		projected.CompletedAt = &completed
 		projected.Phase = "completed"
 		success := action.Phase == "complete" || action.Error == "" &&
-			(action.Phase == "NOT_SUBMITTED" || action.Phase == mutationAccepted || action.Phase == mutationDeletionRequested)
+			(action.Phase == "NOT_SUBMITTED" || strings.EqualFold(action.Phase, mutationAccepted) ||
+				strings.EqualFold(action.Phase, mutationDeletionRequested))
 		if !success {
 			projected.Phase = "failed"
 		}

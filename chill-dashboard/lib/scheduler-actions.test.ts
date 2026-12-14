@@ -21,6 +21,9 @@ test("groupActions reads the action's services from workloadUID and workloadUIDs
 
 test("phaseStatus covers measurement phases and live codes", () => {
   assert.equal(phaseStatus("Accepted").label, "접수됨")
+  assert.deepEqual(phaseStatus("accepted"), phaseStatus("Accepted"))
+  assert.equal(phaseStatus("validated").label, "검증됨")
+  assert.equal(phaseStatus("NOT_SUBMITTED").label, "미제출")
   assert.equal(phaseStatus("failed").tone, "fail")
 })
 

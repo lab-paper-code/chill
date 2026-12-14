@@ -41,7 +41,7 @@ func (h *Handler) finishEvaluationAudit(
 ) error {
 	now := time.Now().UTC()
 	action.CompletedAt = &now
-	action.Phase = "accepted"
+	action.Phase = mutationAccepted
 	if mutationErr != nil {
 		action.Phase = "failed"
 		action.Error = errorCode(mutationErr)

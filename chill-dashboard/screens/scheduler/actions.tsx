@@ -119,7 +119,6 @@ function ActionHistory({ window, status, onStatus, selected, onSelect }: {
     filter: "action", view: "summary", order: "desc", limit: "100", from: new Date(window.from).toISOString(), to: new Date(window.to).toISOString(), ...(cursor ? { cursor } : {}),
   })}`
   const query = useChillQuery<SchedulerObservationSummaryPage>(path, { decoder: parseSchedulerJSON })
-  const [raw, setRaw] = React.useState(false)
   const names = useServiceNames()
   const services = (r: ActionRow) => r.workloads.map(uid => names.get(uid)).filter((name): name is string => !!name)
   return (
@@ -153,8 +152,7 @@ function ActionHistory({ window, status, onStatus, selected, onSelect }: {
                 toolbar={<FilterBar segments={[{ label: "상태", value: status, onChange: onStatus, options: [{ value: "all", label: "전체", count: all.length }, { value: "ok", label: "완료", count: count("ok") }, { value: "fail", label: "실패", count: count("fail") }, { value: "other", label: "그 외", count: count("other") }] }]} />}
                 paging={{ mode: "cursor", hasPrevious: cursors.length > 1, hasNext: !!page.nextCursor, onPrevious: () => setCursors(c => c.slice(0, -1)), onNext: () => setCursors(c => [...c, page.nextCursor!]) }}
               />
-              {row && <ActionDrawer row={row} page={page} onClose={() => onSelect(null)} onRaw={() => setRaw(true)} />}
-              {row && <RawDialog open={raw} onOpenChange={setRaw} value={row.event} filename="scheduler-action" />}
+              {row && <ActionDrawer key={row.id} row={row} page={page} onClose={() => onSelect(null)} />}
             </>
           )
         }}
@@ -163,11 +161,13 @@ function ActionHistory({ window, status, onStatus, selected, onSelect }: {
   )
 }
 
-function ActionDrawer({ row, page, onClose, onRaw }: { row: ActionRow; page: SchedulerObservationSummaryPage; onClose: () => void; onRaw: () => void }) {
+function ActionDrawer({ row, page, onClose }: { row: ActionRow; page: SchedulerObservationSummaryPage; onClose: () => void }) {
+  const [raw, setRaw] = React.useState(false)
   const ref = schedulerRecordRef(row.event, page.from, page.to, String(row.event.offset ?? ""))
   const query = useChillQuery<{ events: SchedulerObservation[] | null }>(schedulerRecordPath(ref), { decoder: parseSchedulerJSON })
-  const full = query.data?.events?.[0]
-  const record = full?.action && schedulerRecordMatches(ref, { at: full.at, offset: full.offset, action: full.action }) ? full.action : null
+  const candidate = query.data?.events?.[0]
+  const full = !query.isError && candidate?.action && schedulerRecordMatches(ref, { at: candidate.at, offset: candidate.offset, action: candidate.action }) ? candidate : null
+  const record = full?.action
   const took = actionElapsedNanos(row)
   const compare = record ? planVsActual(record) : []
   const origin = record ? actionOrigin(record) : null
@@ -175,7 +175,8 @@ function ActionDrawer({ row, page, onClose, onRaw }: { row: ActionRow; page: Sch
   const names = useServiceNames()
   const services = row.workloads.map(uid => names.get(uid)).filter(Boolean).join(", ")
   return (
-    <DetailDrawer open onOpenChange={open => { if (!open) onClose() }} title={kindText(row.kind) ?? "작업"} status={phaseStatus(row.phase)} actions={<Button size="sm" variant="ghost" onClick={onRaw}>원본 보기</Button>}>
+    <>
+    <DetailDrawer open onOpenChange={open => { if (!open) onClose() }} title={kindText(row.kind) ?? "작업"} status={phaseStatus(row.phase)} actions={<Button size="sm" variant="ghost" disabled={!full} onClick={() => setRaw(true)}>원본 보기</Button>}>
       <div className="grid gap-6">
         <Fields columns={2} items={[
           { label: "장치", value: nodeText(row.node) },
@@ -187,7 +188,7 @@ function ActionDrawer({ row, page, onClose, onRaw }: { row: ActionRow; page: Sch
           ...(record?.error ? [{ label: "오류", value: <Hint text={record.error} focusable>{actionErrorLabel(record.error) ?? "원인 미분류"}</Hint> }] : []),
         ]} />
         <Section title="계획과 실제">
-          <QueryBoundary query={query} skeleton="block" isEmpty={() => !compare.length} empty={<EmptyState compact title="계획 기록 없음" />}>
+          <QueryBoundary query={query} skeleton="block" isEmpty={() => !compare.length} empty={<EmptyState compact title={query.isError ? "조회 실패" : !full ? "일치하는 상세 기록 없음" : "계획 기록 없음"} />}>
             {() => (
               <DataTable label="계획과 실제" pageSize={0} rows={compare} rowKey={r => r.label}
                 columns={[
@@ -200,6 +201,8 @@ function ActionDrawer({ row, page, onClose, onRaw }: { row: ActionRow; page: Sch
         </Section>
       </div>
     </DetailDrawer>
+    {full && <RawDialog open={raw} onOpenChange={setRaw} value={full} filename="scheduler-action" />}
+    </>
   )
 }
 

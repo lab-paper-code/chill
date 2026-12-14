@@ -23,9 +23,15 @@ func TestProjectActionNeutralNotSubmittedPreservesOtherTerminalStates(t *testing
 		{mutationAccepted, "", "completed", true},
 		{mutationAccepted, "CreateError", "failed", true},
 		{mutationAccepted, "", "started", false},
+		{"accepted", "", "completed", true},
+		{"accepted", "CreateError", "failed", true},
+		{"accepted", "", "started", false},
+		{"AcceptedElsewhere", "", "failed", true},
 		{mutationDeletionRequested, "", "completed", true},
 		{mutationDeletionRequested, "DeleteError", "failed", true},
 		{mutationDeletionRequested, "", "started", false},
+		{"deletionrequested", "", "completed", true},
+		{"deletionrequested", "DeleteError", "failed", true},
 	} {
 		t.Run(tc.status+"/"+tc.failure+"/"+tc.phase, func(t *testing.T) {
 			observation := observation.SchedulerActionObservation{

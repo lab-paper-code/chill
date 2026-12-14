@@ -18,12 +18,12 @@ export type OperationKind = "prepare" | "remove" | "route" | "unroute" | "releas
 export const operationLabel = (kind: OperationKind): string => kindLabels[kind]
 
 const phases: Record<string, StatusInfo> = {
-  Accepted: { label: "접수됨", tone: "progress" },
-  validated: { label: "검증됨", tone: "ok" },
+  ACCEPTED: { label: "접수됨", tone: "progress" },
+  VALIDATED: { label: "검증됨", tone: "ok" },
   NOT_SUBMITTED: { label: "미제출", tone: "idle" },
 }
 /** Scheduler action records carry the live vocabulary plus the measurement request phases. */
-export const phaseStatus = (code: string): StatusInfo => phases[code] ?? actionStatus(code)
+export const phaseStatus = (code: string): StatusInfo => phases[code.toUpperCase()] ?? actionStatus(code)
 
 /** Summary action row: `workloadUID` and `workloadUIDs` (the services the action is for) are absent on older servers and on actions for no service. */
 type SummaryAction = NonNullable<SchedulerObservationSummary["action"]> & { workloadUID?: string; workloadUIDs?: string[] | null }
