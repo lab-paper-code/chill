@@ -664,6 +664,10 @@ func matchesNativeSource(pod *corev1.Pod, model string, instance *serving.Instan
 func (o *Observer) probeSource(ctx context.Context, pod *corev1.Pod, node *corev1.Node, profile *serving.Profile, classes []edgev1alpha1.DeviceClass, resources map[types.UID]client.Object, services map[string]*corev1.Service, servicesErr error) (serving.ReadyInstance, bool, *probedSource) {
 	o.mu.Lock()
 	defer o.mu.Unlock()
+	if pod.Labels["app.kubernetes.io/component"] != servingstate.ServingInstanceComponent &&
+		o.sources[string(pod.UID)] == nil {
+		return serving.ReadyInstance{}, false, nil
+	}
 	o.observeTermination(pod)
 	owner, ownershipErr := resourceWorkloadOwner(pod, resources)
 	if source := o.sources[string(pod.UID)]; source != nil && ownershipErr == nil {

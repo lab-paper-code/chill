@@ -487,6 +487,29 @@ func TestObserverCleanupRejectsNonblockingReplicaSetParent(t *testing.T) {
 	}
 }
 
+func TestObserverIgnoresUntrackedNonServingPods(t *testing.T) {
+	for _, labels := range []map[string]string{
+		{"app.kubernetes.io/component": "observation-gc"},
+		{"edge.dacs.io/workload-role": "load-generator"},
+		{"edge.dacs.io/workload-role": "system"},
+		nil,
+	} {
+		pod, _, _, _ := observerSourceFixture()
+		pod.Labels = labels
+		observer := newTestObserver(t)
+		_, publish, probed := observer.probeSource(context.Background(), pod, nil, nil, nil, nil, nil, nil)
+		if publish || probed != nil {
+			t.Fatal("unrelated Pod became eligible for serving")
+		}
+		if issues := observer.Issues(); len(issues) != 0 {
+			t.Fatalf("unrelated Pod raised a serving issue: %+v", issues)
+		}
+		if len(observer.sources) != 0 {
+			t.Fatal("unrelated Pod entered the serving inventory")
+		}
+	}
+}
+
 func TestObserverRefreshRetainsUnlabelledParentSource(t *testing.T) {
 	pod, _, _, _ := observerSourceFixture()
 	uid := types.UID("workload-uid")
@@ -506,6 +529,9 @@ func TestObserverRefreshRetainsUnlabelledParentSource(t *testing.T) {
 	}
 	if source := observer.sources[string(pod.UID)]; source.ownerUID != uid || !source.stopped {
 		t.Fatal("serving label filter hid parent ownership or exact termination evidence")
+	}
+	if issues := observer.Issues(); len(issues) != 1 || issues[0].Source != pod.Namespace+"/"+pod.Name {
+		t.Fatalf("retained source label loss stopped raising an issue: %+v", issues)
 	}
 }
 
