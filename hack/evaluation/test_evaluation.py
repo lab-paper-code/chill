@@ -2073,12 +2073,15 @@ class EvaluationTests(unittest.TestCase):
                 self.assertEqual(len(status['progress']), 2, 'repeated publication must not append duplicates')
                 self.assertEqual(status['provisionalD1']['asOf'], START)
                 self.assertTrue(status['lastProgressAt'])
+                published_before_judge = len(attempts)
                 with patch.object(evaluation.judgment, 'judge', return_value={}), patch.object(evaluation.publication, 'verdict', return_value={'verdict': 'PASS'}):
                     harness.judge()
-                self.assertEqual([row['phase'] for row in status['progress']], ['loadStarted', 'loadEnded', 'judgeStarted', 'judgeEnded'])
-                self.assertEqual(evidence_io.load(harness.root / 'stage-progress.json'), status['progress'])
+                self.assertEqual(len(attempts), published_before_judge, 'offline judge must not call Kubernetes')
+                self.assertEqual([row['phase'] for row in status['progress']], ['loadStarted', 'loadEnded'])
+                recorded = evidence_io.load(harness.root / 'stage-progress.json')
+                self.assertEqual([row['phase'] for row in recorded], ['loadStarted', 'loadEnded', 'judgeStarted', 'judgeEnded'])
                 boundaries = [json.loads(call.args[0].split(' ', 1)[1]) for call in log.call_args_list if call.args[0].startswith('EVALUATION_PROGRESS ')]
-                self.assertEqual(boundaries, status['progress'])
+                self.assertEqual(boundaries, recorded)
 
     def test_provisional_second_poll_updates_and_partial_capture_preserves_it(self):
         with tempfile.TemporaryDirectory() as directory:

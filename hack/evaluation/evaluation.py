@@ -99,10 +99,12 @@ class Harness:
         record = {'phase': phase, 'at': at or input_snapshot.now(), **facts}
         self.progress_records.append(record)
         print('EVALUATION_PROGRESS ' + json.dumps(record), flush=True)
+    def save_progress(self):
+        input_snapshot.save(self.root / 'stage-progress.json', self.progress_records)
     def publish_progress(self):
         now = input_snapshot.now()
         try:
-            input_snapshot.save(self.root / 'stage-progress.json', self.progress_records)
+            self.save_progress()
             # RFC 6902 add replaces object members and also works on the first publication.
             self.status([{'op': 'add', 'path': '/status/progress', 'value': self.progress_records},
                          {'op': 'add', 'path': '/status/lastProgressAt', 'value': now}])
@@ -144,14 +146,14 @@ class Harness:
               'accepted': skew <= self.spec['loadGenerator']['barrier']['maxStartSkewNanos']})
     def judge(self):
         self.progress('judgeStarted')
-        self.publish_progress()
+        self.save_progress()
         controller_binding=self.root/'binding.json';folder=self.root/'measured'
         if self.spec.get('failureInjection'): self.injections(folder)
         self.measurement=publication.verdict(judgment.judge(controller_binding,folder))
         if not input_snapshot.load(folder/'generator-barrier.json')['accepted']:
             self.measurement={'verdict':'INVALID','reason':'GeneratorInvalid'}
         self.progress('judgeEnded')
-        self.publish_progress()
+        self.save_progress()
     def injections(self,folder):
         records=[]
         for plan in self.spec['failureInjection']:
