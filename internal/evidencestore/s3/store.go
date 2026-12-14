@@ -39,7 +39,9 @@ func (s *Store) Stat(ctx context.Context, location evidencestore.ObjectLocation)
 	if err := s.validateLocation(location); err != nil {
 		return evidencestore.ObjectIdentity{}, err
 	}
-	result, err := s.client.HeadObject(ctx, &awss3.HeadObjectInput{
+	callCtx, cancel := s.requestContext(ctx)
+	defer cancel()
+	result, err := s.client.HeadObject(callCtx, &awss3.HeadObjectInput{
 		Bucket: aws.String(s.bucket), Key: aws.String(location.Key),
 	})
 	if err != nil {

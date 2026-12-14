@@ -19,10 +19,10 @@ const (
 )
 
 // archive uploads each past hour as one gzip object per stream. Equal input
-// makes equal bytes, so a repeated upload is Existing. A past hour no longer
-// changes, so an hour whose streams and immutable completion marker all succeeded
-// is marked and not sent again; after a partial failure every stream is sent again.
-// An hour is deleted once it is marked and its start is past the retention period.
+// makes equal bytes, so a partial upload can be sent again. The immutable
+// completion marker is permanent: even after GC removes the streams, a restart
+// must never upload that hour again.
+// An hour is deleted locally once complete and past the retention period.
 // The oldest hour holding the assigned row of an unsettled request, and every later
 // hour, stay for RestartDrain.
 func (l *ObservationLog) archive(ctx context.Context) error {
@@ -50,16 +50,25 @@ func (l *ObservationLog) archive(ctx context.Context) error {
 		}
 		var failed error
 		if !l.archived[hour] {
-			for _, stream := range observationStreams {
-				failed = errors.Join(failed, l.upload(ctx, hour, stream))
+			marker := evidencestore.ObjectLocation{
+				Store: l.config.Store, Key: observationArchivePrefix + observationHour(hour) + "/" + observationArchiveComplete,
 			}
-			if failed == nil {
-				_, failed = l.config.Writer.StreamImmutable(ctx, evidencestore.ObjectLocation{
-					Store: l.config.Store, Key: observationArchivePrefix + observationHour(hour) + "/" + observationArchiveComplete,
-				}, func(output io.Writer) error {
-					_, err := io.WriteString(output, "\n")
-					return err
-				})
+			object, err := l.config.Writer.Stat(ctx, marker)
+			switch {
+			case errors.Is(err, evidencestore.ErrNotFound):
+				for _, stream := range observationStreams {
+					failed = errors.Join(failed, l.upload(ctx, hour, stream))
+				}
+				if failed == nil {
+					_, failed = l.config.Writer.StreamImmutable(ctx, marker, func(output io.Writer) error {
+						_, err := io.WriteString(output, "\n")
+						return err
+					})
+				}
+			case err != nil:
+				failed = err
+			case object.Size <= 0:
+				failed = errors.New("observation archive completion marker is empty")
 			}
 			l.archived[hour] = failed == nil
 		}

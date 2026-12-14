@@ -34,9 +34,12 @@ const (
 var observationStreams = []string{observationRequestStream, observationSchedulerStream, observationManagementStream, observationCatalogStream, observationResourcesStream, observationClusterStream, observationClientStream}
 
 type ObservationLogConfig struct {
-	Directory   string
-	Store       string
-	Writer      evidencestore.StreamingImmutableWriter
+	Directory string
+	Store     string
+	Writer    interface {
+		evidencestore.StreamingImmutableWriter
+		evidencestore.Statter
+	}
 	Definitions []string
 	Outcomes    []string
 	Retention   time.Duration

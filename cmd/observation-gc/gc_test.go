@@ -7,6 +7,8 @@ import (
 	"errors"
 	"io"
 	"math"
+	"os"
+	"path/filepath"
 	"reflect"
 	"sort"
 	"strings"
@@ -15,6 +17,8 @@ import (
 	"time"
 
 	"github.com/lab-paper-code/chill/internal/evidencestore"
+	"github.com/lab-paper-code/chill/internal/serving"
+	"github.com/lab-paper-code/chill/internal/serving/observation"
 )
 
 var testNow = time.Date(2026, time.December, 14, 12, 0, 0, 0, time.UTC)
@@ -22,16 +26,48 @@ var testNow = time.Date(2026, time.December, 14, 12, 0, 0, 0, time.UTC)
 const testPrefix = "serving/observations.v1/"
 
 type fakeStore struct {
-	objects map[string]evidencestore.ObjectIdentity
-	listed  []string
-	deleted []string
-	listErr error
-	failKey string
-	extra   []evidencestore.ObjectIdentity
+	objects     map[string]evidencestore.ObjectIdentity
+	listed      []string
+	deleted     []string
+	listErr     error
+	failKey     string
+	extra       []evidencestore.ObjectIdentity
+	puts        []string
+	afterDelete func(string)
 }
 
 func newFakeStore() *fakeStore {
 	return &fakeStore{objects: make(map[string]evidencestore.ObjectIdentity)}
+}
+
+func (s *fakeStore) Stat(ctx context.Context, location evidencestore.ObjectLocation) (evidencestore.ObjectIdentity, error) {
+	if err := ctx.Err(); err != nil {
+		return evidencestore.ObjectIdentity{}, err
+	}
+	object, found := s.objects[location.Key]
+	if !found {
+		return evidencestore.ObjectIdentity{}, evidencestore.ErrNotFound
+	}
+	return object, nil
+}
+
+func (s *fakeStore) StreamImmutable(ctx context.Context, location evidencestore.ObjectLocation, produce func(io.Writer) error) (evidencestore.Receipt, error) {
+	if err := ctx.Err(); err != nil {
+		return evidencestore.Receipt{}, err
+	}
+	var content bytes.Buffer
+	if err := produce(&content); err != nil {
+		return evidencestore.Receipt{}, err
+	}
+	s.puts = append(s.puts, location.Key)
+	object, found := s.objects[location.Key]
+	outcome := evidencestore.CreateOutcomeExisting
+	if !found {
+		object = evidencestore.ObjectIdentity{Store: location.Store, Key: location.Key, Size: int64(content.Len())}
+		s.objects[location.Key] = object
+		outcome = evidencestore.CreateOutcomeCreated
+	}
+	return evidencestore.Receipt{SchemaVersion: evidencestore.ReceiptSchemaVersion, Object: object, Outcome: outcome}, nil
 }
 
 func (s *fakeStore) List(_ context.Context, prefix string) ([]evidencestore.ObjectIdentity, error) {
@@ -55,6 +91,9 @@ func (s *fakeStore) Delete(_ context.Context, object evidencestore.ObjectLocatio
 		return errors.New("delete failed")
 	}
 	delete(s.objects, object.Key)
+	if s.afterDelete != nil {
+		s.afterDelete(object.Key)
+	}
 	return nil
 }
 
@@ -143,8 +182,8 @@ func TestChronologicalDeletionAcrossPrefixesAndHysteresis(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := []string{
-		first + "a.jsonl.gz", first + "b.jsonl.gz", first + "_complete",
-		second + "a.jsonl.gz", second + "b.jsonl.gz", second + "_complete",
+		first + "a.jsonl.gz", first + "b.jsonl.gz",
+		second + "a.jsonl.gz", second + "b.jsonl.gz",
 	}
 	if !reflect.DeepEqual(store.deleted, want) {
 		t.Fatalf("deletion order = %v, want %v", store.deleted, want)
@@ -154,7 +193,7 @@ func TestChronologicalDeletionAcrossPrefixesAndHysteresis(t *testing.T) {
 	}
 	events := decodeEvents(t, &output)
 	if len(events) != 3 || events[0]["prefix"] != first || events[1]["prefix"] != second ||
-		events[0]["objects"] != float64(3) || events[2]["deletedGroups"] != float64(2) ||
+		events[0]["objects"] != float64(2) || events[2]["deletedGroups"] != float64(2) ||
 		events[2]["beforePercent"] != float64(90) || events[2]["afterPercent"] != float64(70) {
 		t.Fatalf("unexpected deletion events: %v", events)
 	}
@@ -249,30 +288,118 @@ func TestDeleteFailureRetainsMarkerAndRetriesRemainingObjects(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []string{key + "b.jsonl.gz", key + "_complete"}
+	want := []string{key + "b.jsonl.gz"}
 	if !reflect.DeepEqual(store.deleted, want) {
 		t.Fatalf("retry deletes = %v, want %v", store.deleted, want)
 	}
 }
 
-func TestMarkerDeleteFailureCanRetryMarkerOnlyHour(t *testing.T) {
+func TestMarkerOnlyHoursAreNeverDeletedOrCounted(t *testing.T) {
 	store := newFakeStore()
-	key := store.hour(testPrefix, "20261214T01", true)
-	store.failKey = key + "_complete"
-	if err := collect(context.Background(), validConfig(t), store, usageSequence(t, 95), testNow, io.Discard); err == nil {
-		t.Fatal("marker delete failure not reported")
+	key := testPrefix + "20261214T01/"
+	store.add(key+"_complete", 1)
+	var output bytes.Buffer
+	err := collect(context.Background(), validConfig(t), store, usageSequence(t, 95), testNow, &output)
+	if err == nil || !strings.Contains(err.Error(), "insufficient safe archives") {
+		t.Fatalf("marker-only hour reported reclaimed space: %v", err)
 	}
-	if _, found := store.objects[key+"_complete"]; !found {
-		t.Fatal("failed marker missing")
+	if len(store.deleted) != 0 || len(store.objects) != 1 {
+		t.Fatalf("permanent completion fact changed: deletes=%v objects=%v", store.deleted, store.objects)
 	}
-	store.failKey = ""
-	store.deleted = nil
-	err := collect(context.Background(), validConfig(t), store, usageSequence(t, 95, 70), testNow, io.Discard)
+	events := decodeEvents(t, &output)
+	if len(events) != 1 || events[0]["deletedGroups"] != float64(0) {
+		t.Fatalf("marker-only hour counted as deletion: %v", events)
+	}
+}
+
+func TestRestartDuringGCDoesNotRecreateDeletedStream(t *testing.T) {
+	ctx := context.Background()
+	store := newFakeStore()
+	directory := t.TempDir()
+	hour := testNow.Add(-4 * time.Hour)
+	now := hour.Add(time.Second)
+	logConfig := observation.ObservationLogConfig{
+		Directory: directory, Store: "test", Writer: store,
+		Retention: 24 * time.Hour, Now: func() time.Time { return now },
+	}
+	log, err := observation.NewObservationLog(logConfig)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !reflect.DeepEqual(store.deleted, []string{key + "_complete"}) {
-		t.Fatalf("marker-only retry = %v", store.deleted)
+	if err := log.ManagementEvent(serving.ManagementEvent{WorkloadUID: "workload", Kind: "apply", At: now}); err != nil {
+		t.Fatal(err)
+	}
+	now = testNow
+	if err := log.Flush(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := log.Close(ctx); err != nil {
+		t.Fatal(err)
+	}
+	var streamKey, markerKey string
+	for key := range store.objects {
+		if strings.HasSuffix(key, "/_complete") {
+			markerKey = key
+		} else {
+			streamKey = key
+		}
+	}
+	if streamKey == "" || markerKey == "" || len(store.objects) != 2 {
+		t.Fatalf("expected one published stream and marker, got %v", store.objects)
+	}
+	rawFiles, err := filepath.Glob(filepath.Join(directory, "*", hour.Format(archiveHourLayout), "*.jsonl"))
+	if err != nil || len(rawFiles) != 1 {
+		t.Fatalf("local raw evidence: %v, %v", rawFiles, err)
+	}
+	rawBefore, err := os.ReadFile(rawFiles[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	restarted, err := observation.NewObservationLog(logConfig)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = restarted.Close(ctx) }()
+	puts := len(store.puts)
+	interleaved := false
+	store.afterDelete = func(key string) {
+		if key != streamKey {
+			return
+		}
+		interleaved = true
+		// GC has deleted the stream, but still holds the old marker snapshot.
+		// Before the fix, restart uploaded the stream here and GC removed its marker.
+		if err := restarted.Flush(ctx); err != nil {
+			t.Fatal(err)
+		}
+	}
+	cfg := validConfig(t)
+	cfg.Prefixes = []string{strings.TrimSuffix(markerKey, hour.Format(archiveHourLayout)+"/_complete")}
+	if err := collect(ctx, cfg, store, usageSequence(t, 95, 70), testNow, io.Discard); err != nil {
+		t.Fatal(err)
+	}
+	if !interleaved || len(store.puts) != puts {
+		t.Fatalf("restart republished during deletion: interleaved=%v puts=%v", interleaved, store.puts)
+	}
+	if _, found := store.objects[streamKey]; found {
+		t.Fatal("deleted stream was recreated")
+	}
+	if _, found := store.objects[markerKey]; !found {
+		t.Fatal("GC deleted the permanent completion fact")
+	}
+	if rawAfter, err := os.ReadFile(rawFiles[0]); err != nil || !bytes.Equal(rawBefore, rawAfter) {
+		t.Fatalf("GC/restart changed local raw evidence: %q, %v", rawAfter, err)
+	}
+	if err := restarted.Close(ctx); err != nil {
+		t.Fatal(err)
+	}
+	afterGC, err := observation.NewObservationLog(logConfig)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = afterGC.Close(ctx) }()
+	if err := afterGC.Flush(ctx); err != nil || len(store.puts) != puts {
+		t.Fatalf("post-GC restart republished a completed hour: puts=%v error=%v", store.puts, err)
 	}
 }
 

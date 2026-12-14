@@ -32,7 +32,7 @@ func (s *Store) StreamImmutable(ctx context.Context, location evidencestore.Obje
 	if produce == nil {
 		return result, fmt.Errorf("%w: producer is nil", evidencestore.ErrContentMismatch)
 	}
-	callCtx, cancel := s.multipartRequestContext(ctx)
+	callCtx, cancel := s.requestContext(ctx)
 	created, err := s.client.CreateMultipartUpload(callCtx, &awss3.CreateMultipartUploadInput{Bucket: aws.String(s.bucket), Key: aws.String(location.Key)})
 	cancel()
 	if err != nil {
@@ -69,7 +69,7 @@ func (s *Store) StreamImmutable(ctx context.Context, location evidencestore.Obje
 			return result, err
 		}
 	}
-	callCtx, cancel = s.multipartRequestContext(ctx)
+	callCtx, cancel = s.requestContext(ctx)
 	_, err = s.client.CompleteMultipartUpload(callCtx, &awss3.CompleteMultipartUploadInput{Bucket: aws.String(s.bucket), Key: aws.String(location.Key), UploadId: created.UploadId, IfNoneMatch: aws.String("*"), MultipartUpload: &types.CompletedMultipartUpload{Parts: writer.parts}})
 	cancel()
 	outcome := evidencestore.CreateOutcomeCreated
@@ -86,7 +86,7 @@ func (s *Store) StreamImmutable(ctx context.Context, location evidencestore.Obje
 	return receipt(evidencestore.ObjectIdentity{Store: location.Store, Key: location.Key, Size: writer.size}, outcome), nil
 }
 
-func (s *Store) multipartRequestContext(ctx context.Context) (context.Context, context.CancelFunc) {
+func (s *Store) requestContext(ctx context.Context) (context.Context, context.CancelFunc) {
 	if s.requestTimeout > 0 {
 		return context.WithTimeout(ctx, s.requestTimeout)
 	}
@@ -134,7 +134,7 @@ func (w *multipartWriter) flush() error {
 		return fmt.Errorf("%w: multipart object exceeds 10000 parts", evidencestore.ErrContentMismatch)
 	}
 	number := int32(len(w.parts) + 1)
-	callCtx, cancel := w.store.multipartRequestContext(w.ctx)
+	callCtx, cancel := w.store.requestContext(w.ctx)
 	output, err := w.store.client.UploadPart(callCtx, &awss3.UploadPartInput{Bucket: aws.String(w.store.bucket), Key: aws.String(w.key), UploadId: w.uploadID, PartNumber: aws.Int32(number), ContentLength: aws.Int64(int64(w.used)), Body: bytes.NewReader(w.buffer[:w.used])})
 	cancel()
 	if err != nil {

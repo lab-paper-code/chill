@@ -134,6 +134,10 @@ func TestObservationArchiveCompletionMarkerFailureRetainsHour(t *testing.T) {
 		}
 	}
 	archive.failKey = ""
+	if err := log.Close(ctx); err != nil {
+		t.Fatal(err)
+	}
+	log, _ = clockedObservationLog(t, log.config, clock.now())
 	if err := log.Flush(ctx); err != nil {
 		t.Fatal(err)
 	}
@@ -148,6 +152,80 @@ func TestObservationArchiveCompletionMarkerFailureRetainsHour(t *testing.T) {
 	}
 	if archive.puts[markerKey] != 2 || archive.order[len(archive.order)-1] != markerKey {
 		t.Fatalf("marker retry did not publish last: puts=%d order=%v", archive.puts[markerKey], archive.order)
+	}
+}
+
+type markerResponseArchive struct {
+	*observationArchive
+	markerErr error
+}
+
+func (a *markerResponseArchive) StreamImmutable(ctx context.Context, location evidencestore.ObjectLocation, produce func(io.Writer) error) (evidencestore.Receipt, error) {
+	receipt, err := a.observationArchive.StreamImmutable(ctx, location, produce)
+	if err == nil && strings.HasSuffix(location.Key, "/"+observationArchiveComplete) {
+		err = a.markerErr
+	}
+	return receipt, err
+}
+
+func TestObservationArchiveRestartSkipsCompletedHour(t *testing.T) {
+	for _, lostResponse := range []bool{false, true} {
+		t.Run(map[bool]string{false: "success", true: "lost_marker_response"}[lostResponse], func(t *testing.T) {
+			ctx := context.Background()
+			archive := &markerResponseArchive{observationArchive: &observationArchive{directory: t.TempDir()}}
+			if lostResponse {
+				archive.markerErr = errors.New("marker response lost")
+			}
+			log, clock := clockedObservationLog(t, ObservationLogConfig{Writer: archive, Retention: 24 * time.Hour}, observationTestHour)
+			seedObservationMinutes(t, log, clock, observationTestHour.Add(time.Second))
+			clock.set(observationTestHour.Add(3 * time.Hour))
+			if err := log.Flush(ctx); !errors.Is(err, archive.markerErr) {
+				t.Fatalf("publication result = %v, want %v", err, archive.markerErr)
+			}
+			if err := log.Close(ctx); err != nil {
+				t.Fatal(err)
+			}
+			puts := len(archive.order)
+			restarted, _ := clockedObservationLog(t, log.config, clock.now())
+			if err := restarted.Flush(ctx); err != nil {
+				t.Fatal(err)
+			}
+			if len(archive.order) != puts || !restarted.archived[observationTestHour] {
+				t.Fatalf("restart republished completed hour: puts before=%d after=%v", puts, archive.order)
+			}
+		})
+	}
+}
+
+func TestObservationArchiveStatFailureRetainsRawHour(t *testing.T) {
+	for _, emptyMarker := range []bool{false, true} {
+		t.Run(map[bool]string{false: "stat_error", true: "empty_marker"}[emptyMarker], func(t *testing.T) {
+			archive := &observationArchive{directory: t.TempDir()}
+			log, clock := clockedObservationLog(t, ObservationLogConfig{Writer: archive}, observationTestHour)
+			seedObservationMinutes(t, log, clock, observationTestHour.Add(time.Second))
+			hour := filepath.Join(log.root, observationHour(observationTestHour))
+			if emptyMarker {
+				marker := filepath.Join(archive.directory, observationArchivePrefix, observationHour(observationTestHour), observationArchiveComplete)
+				if err := os.MkdirAll(filepath.Dir(marker), 0700); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(marker, nil, 0600); err != nil {
+					t.Fatal(err)
+				}
+			} else {
+				archive.statErr = evidencestore.ErrTransport
+			}
+			clock.set(observationTestHour.Add(3 * time.Hour))
+			if err := log.Flush(context.Background()); err == nil || !emptyMarker && !errors.Is(err, archive.statErr) {
+				t.Fatalf("invalid completion state was hidden: %v", err)
+			}
+			if len(archive.puts) != 0 || log.archived[observationTestHour] {
+				t.Fatalf("invalid completion state published an hour: %v", archive.puts)
+			}
+			if _, err := os.Stat(hour); err != nil {
+				t.Fatalf("invalid completion state lost local raw evidence: %v", err)
+			}
+		})
 	}
 }
 

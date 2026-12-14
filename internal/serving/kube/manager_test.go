@@ -84,6 +84,17 @@ func (c *managerAPI) Update(ctx context.Context, obj client.Object, opts ...clie
 
 type managerArchive struct{ directory string }
 
+func (a managerArchive) Stat(_ context.Context, location evidencestore.ObjectLocation) (evidencestore.ObjectIdentity, error) {
+	info, err := os.Stat(filepath.Join(a.directory, location.Key))
+	if errors.Is(err, os.ErrNotExist) {
+		err = evidencestore.ErrNotFound
+	}
+	if err != nil {
+		return evidencestore.ObjectIdentity{}, err
+	}
+	return evidencestore.ObjectIdentity{Store: location.Store, Key: location.Key, Size: info.Size()}, nil
+}
+
 func (a managerArchive) StreamImmutable(ctx context.Context, location evidencestore.ObjectLocation, produce func(io.Writer) error) (evidencestore.Receipt, error) {
 	var content bytes.Buffer
 	if err := produce(&content); err != nil {

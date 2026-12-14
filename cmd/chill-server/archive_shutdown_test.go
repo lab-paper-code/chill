@@ -22,6 +22,10 @@ type shutdownArchive struct {
 	once    sync.Once
 }
 
+func (a *shutdownArchive) Stat(context.Context, evidencestore.ObjectLocation) (evidencestore.ObjectIdentity, error) {
+	return evidencestore.ObjectIdentity{}, evidencestore.ErrNotFound
+}
+
 func (a *shutdownArchive) StreamImmutable(
 	ctx context.Context, _ evidencestore.ObjectLocation, _ func(io.Writer) error,
 ) (evidencestore.Receipt, error) {

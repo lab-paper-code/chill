@@ -151,7 +151,7 @@ func candidates(ctx context.Context, cfg config, store archiveStore, now time.Ti
 			}
 		}
 		for _, group := range groups {
-			if group.marker.Key != "" && !group.unsafe {
+			if group.marker.Key != "" && len(group.objects) > 0 && !group.unsafe {
 				eligible = append(eligible, group)
 			}
 		}
@@ -211,13 +211,11 @@ func collect(
 			return err
 		}
 		summary.AfterPercent = nil
+		// Keep the marker permanently so restarted publishers never recreate these streams.
 		for _, object := range group.objects {
 			if err := store.Delete(ctx, object); err != nil {
 				return fmt.Errorf("delete archive object %q (completion marker retained): %w", object.Key, err)
 			}
-		}
-		if err := store.Delete(ctx, group.marker); err != nil {
-			return fmt.Errorf("delete archive completion marker %q: %w", group.marker.Key, err)
 		}
 		summary.DeletedGroups++
 		after, pressureErr := usage(cfg.MountPath)
@@ -229,7 +227,7 @@ func collect(
 			Prefix  string `json:"prefix"`
 			Hour    string `json:"hour"`
 			Objects int    `json:"objects"`
-		}{"archive_group_deleted", group.key, group.hour.Format(archiveHourLayout), len(group.objects) + 1}); err != nil {
+		}{"archive_group_deleted", group.key, group.hour.Format(archiveHourLayout), len(group.objects)}); err != nil {
 			return fmt.Errorf("log deleted archive group: %w", err)
 		}
 		if pressureErr != nil {

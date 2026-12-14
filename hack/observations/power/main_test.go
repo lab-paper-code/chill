@@ -22,6 +22,10 @@ import (
 
 type nopWriter struct{}
 
+func (nopWriter) Stat(context.Context, evidencestore.ObjectLocation) (evidencestore.ObjectIdentity, error) {
+	return evidencestore.ObjectIdentity{}, evidencestore.ErrNotFound
+}
+
 func (nopWriter) StreamImmutable(
 	_ context.Context, _ evidencestore.ObjectLocation, produce func(io.Writer) error,
 ) (evidencestore.Receipt, error) {

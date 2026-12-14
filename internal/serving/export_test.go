@@ -16,9 +16,12 @@ import (
 var RuntimeObservationConstructor func(RuntimeTestObservationConfig) (RuntimeTestObservation, error)
 
 type RuntimeTestObservationConfig struct {
-	Directory   string
-	Store       string
-	Writer      evidencestore.StreamingImmutableWriter
+	Directory string
+	Store     string
+	Writer    interface {
+		evidencestore.StreamingImmutableWriter
+		evidencestore.Statter
+	}
 	Retention   time.Duration
 	Diagnostics *Diagnostics
 }

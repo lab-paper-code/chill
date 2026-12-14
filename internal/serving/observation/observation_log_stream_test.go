@@ -17,6 +17,10 @@ type interruptedArchive struct {
 	cause  error
 }
 
+func (a *interruptedArchive) Stat(context.Context, evidencestore.ObjectLocation) (evidencestore.ObjectIdentity, error) {
+	return evidencestore.ObjectIdentity{}, evidencestore.ErrNotFound
+}
+
 func (a *interruptedArchive) Write([]byte) (int, error) {
 	if a.cancel != nil {
 		a.cancel()

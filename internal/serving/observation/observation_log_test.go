@@ -27,11 +27,29 @@ type observationArchive struct {
 	directory string
 	fail      bool
 	failKey   string
+	statErr   error
 	mu        sync.Mutex
 	outcomes  map[string]evidencestore.CreateOutcome
 	// puts counts every call per key, failed ones included.
 	puts  map[string]int
 	order []string
+}
+
+func (a *observationArchive) Stat(ctx context.Context, location evidencestore.ObjectLocation) (evidencestore.ObjectIdentity, error) {
+	if err := ctx.Err(); err != nil {
+		return evidencestore.ObjectIdentity{}, err
+	}
+	if a.statErr != nil {
+		return evidencestore.ObjectIdentity{}, a.statErr
+	}
+	info, err := os.Stat(filepath.Join(a.directory, location.Key))
+	if errors.Is(err, os.ErrNotExist) {
+		err = evidencestore.ErrNotFound
+	}
+	if err != nil {
+		return evidencestore.ObjectIdentity{}, err
+	}
+	return evidencestore.ObjectIdentity{Store: location.Store, Key: location.Key, Size: info.Size()}, nil
 }
 
 func (a *observationArchive) StreamImmutable(_ context.Context, location evidencestore.ObjectLocation, produce func(io.Writer) error) (evidencestore.Receipt, error) {
@@ -307,9 +325,9 @@ func seedObservationMinutes(t *testing.T, observationLog *ObservationLog, clock 
 	}
 }
 
-// A past hour no longer changes, so an hour is stored once per process and
-// only a failed hour is sent again. Re-sending stored hours every minute drew
-// S3 connection resets (D-R6-7).
+// A past hour no longer changes, so a completed hour is never sent again.
+// Partial uploads are retried, including after restart. Re-sending stored hours
+// every minute drew S3 connection resets (D-R6-7).
 func TestObservationArchiveRetriesFailedHour(t *testing.T) {
 	ctx := context.Background()
 	archive := &observationArchive{directory: t.TempDir(), failKey: "scheduler"}
@@ -334,6 +352,10 @@ func TestObservationArchiveRetriesFailedHour(t *testing.T) {
 		t.Fatalf("failed archive lost its local hour: %v", err)
 	}
 	archive.failKey = ""
+	if err := observationLog.Close(ctx); err != nil {
+		t.Fatal(err)
+	}
+	observationLog, clock = clockedObservationLog(t, observationLog.config, clock.now())
 	clock.set(observationTestHour.Add(time.Hour + 6*time.Minute))
 	if err := observationLog.Flush(ctx); err != nil {
 		t.Fatal(err)
@@ -916,6 +938,10 @@ func TestObservationStartupIgnoresOtherHistory(t *testing.T) {
 }
 
 type discardObservationArchive struct{ bytes int64 }
+
+func (a *discardObservationArchive) Stat(context.Context, evidencestore.ObjectLocation) (evidencestore.ObjectIdentity, error) {
+	return evidencestore.ObjectIdentity{}, evidencestore.ErrNotFound
+}
 
 func (a *discardObservationArchive) StreamImmutable(_ context.Context, _ evidencestore.ObjectLocation, produce func(io.Writer) error) (evidencestore.Receipt, error) {
 	return evidencestore.Receipt{}, produce(a)

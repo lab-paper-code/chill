@@ -168,6 +168,17 @@ func TestStaticRoutingRemainsReadableWithoutPhysicalApplication(t *testing.T) {
 
 type schedulerPowerArchive struct{ directory string }
 
+func (a schedulerPowerArchive) Stat(_ context.Context, location evidencestore.ObjectLocation) (evidencestore.ObjectIdentity, error) {
+	info, err := os.Stat(filepath.Join(a.directory, location.Key))
+	if errors.Is(err, os.ErrNotExist) {
+		err = evidencestore.ErrNotFound
+	}
+	if err != nil {
+		return evidencestore.ObjectIdentity{}, err
+	}
+	return evidencestore.ObjectIdentity{Store: location.Store, Key: location.Key, Size: info.Size()}, nil
+}
+
 func (a schedulerPowerArchive) StreamImmutable(
 	_ context.Context, location evidencestore.ObjectLocation, produce func(io.Writer) error,
 ) (evidencestore.Receipt, error) {

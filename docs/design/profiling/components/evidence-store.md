@@ -94,19 +94,29 @@ The job does no listing below the high watermark. At or above it, it deletes
 completed hourly groups oldest first until usage reaches the low watermark.
 Eligibility starts after the end of the hour plus the configured minimum age.
 An hour without `_complete`, an invalid hour, or a group containing unrelated
-objects is protected. The completion marker is deleted last; a partial deletion
-keeps it so the next job can continue. Insufficient eligible data or an IO error
-fails the job visibly. CronJob `Forbid` prevents scheduled runs from overlapping;
-operators must not launch a concurrent manual job.
+objects is protected. The completion marker is retained permanently; a partial
+deletion keeps the hour eligible for the next job. Marker-only hours are skipped.
+Insufficient eligible data or an IO error fails the job visibly. CronJob `Forbid`
+prevents scheduled runs from overlapping; operators must not launch a concurrent
+manual job.
 
 ChillServer publishes the immutable nonempty `_complete` marker only after
-every stream upload succeeds. Existing unmarked archives are not automatically
-eligible. An operator must retain an inventory and prove a legacy hour was
-fully published before explicitly marking it; never infer completion from the
-presence of one stream. Restore quota headroom before restarting a writer that
-has already failed. Preserve local unarchived hours and finalized measurement
-records. If protected data alone fills the volume, this policy cannot reclaim it:
-increase capacity or explicitly retire other evidence under its owner's policy.
+every stream upload succeeds. Before uploading a past hour, the single writer
+checks this permanent marker and skips completed hours, including after restart
+and after GC deletes their streams. Publication and deletion cannot recreate a
+stream under an old marker. Retention costs one marker object per completed hour.
+Readers use stream objects, so a marker alone does not advertise available data.
+The archive prefix must have one publisher; the serving Deployment uses one
+replica with `Recreate` and exclusive local observation ownership.
+
+Existing unmarked archives are not automatically eligible. An operator must
+retain an inventory and prove a legacy hour was fully published before explicitly
+marking it; never infer completion from the presence of one stream. When upgrading
+from a collector that deletes markers, stop old jobs before starting the new
+writer and collector. Restore quota headroom before restarting a writer that has
+already failed. Preserve local unarchived hours and finalized measurement records.
+If protected data alone fills the volume, increase capacity or explicitly retire
+other evidence under its owner's policy.
 
 Expired observation hours no longer support historical observation queries.
 Export required campaign evidence before allowing its hours to expire.

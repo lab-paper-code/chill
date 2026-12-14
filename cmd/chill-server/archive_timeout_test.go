@@ -61,6 +61,8 @@ func exerciseArchiveTick(t *testing.T, raw io.Reader, requestTimeout, partDelay 
 	var longest atomic.Int64
 	receiver := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch {
+		case r.Method == http.MethodHead:
+			w.WriteHeader(http.StatusNotFound)
 		case r.Method == http.MethodPost && r.URL.Query().Has("uploads"):
 			_, _ = io.WriteString(w,
 				"<InitiateMultipartUploadResult><UploadId>upload</UploadId></InitiateMultipartUploadResult>")
