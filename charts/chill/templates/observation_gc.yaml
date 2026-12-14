@@ -1,0 +1,107 @@
+{{- $gc := .Values.evidenceStore.observationGC -}}
+{{- if $gc.enabled }}
+{{- $name := printf "%s-observation-gc" (include "chill.fullname" . | trunc 37 | trimSuffix "-") -}}
+{{- $storeName := default (printf "%s-evidence-store" (include "chill.systemName" .)) .Values.evidenceStore.connection.name -}}
+{{- $endpoint := default (printf "http://%s-evidence-store.%s.svc.cluster.local:9000" (include "chill.systemName" .) .Release.Namespace) .Values.evidenceStore.connection.endpoint -}}
+{{- $secret := default (printf "%s-evidence-store-credentials" (include "chill.systemName" .)) .Values.evidenceStore.credentialsSecret.name -}}
+{{- if empty $gc.prefixes }}{{ fail "evidenceStore.observationGC.prefixes must explicitly select observation archives" }}{{ end -}}
+{{- if empty $gc.storePodSelector }}{{ fail "evidenceStore.observationGC.storePodSelector must select the store Pod for RWO co-location" }}{{ end -}}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ $name }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    app.kubernetes.io/component: observation-gc
+    {{- include "chill.labels" . | nindent 4 }}
+data:
+  config.json: {{ dict "mountPath" $gc.mountPath "highWatermarkPercent" $gc.highWatermarkPercent "lowWatermarkPercent" $gc.lowWatermarkPercent "minimumAge" $gc.minimumAge "prefixes" $gc.prefixes "completionMarker" $gc.completionMarker | toJson | quote }}
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: {{ $name }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    app.kubernetes.io/component: observation-gc
+    {{- include "chill.labels" . | nindent 4 }}
+spec:
+  schedule: {{ required "evidenceStore.observationGC.schedule is required" $gc.schedule | quote }}
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 1
+  failedJobsHistoryLimit: 2
+  jobTemplate:
+    spec:
+      backoffLimit: 0
+      activeDeadlineSeconds: {{ $gc.activeDeadlineSeconds }}
+      template:
+        metadata:
+          labels:
+            app.kubernetes.io/component: observation-gc
+            {{- include "chill.labels" . | nindent 12 }}
+        spec:
+          automountServiceAccountToken: false
+          restartPolicy: Never
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 65532
+            runAsGroup: 65532
+          affinity:
+            podAffinity:
+              requiredDuringSchedulingIgnoredDuringExecution:
+                - topologyKey: kubernetes.io/hostname
+                  labelSelector:
+                    matchLabels:
+                      {{- toYaml $gc.storePodSelector | nindent 22 }}
+          containers:
+            - name: observation-gc
+              image: {{ required "evidenceStore.observationGC.image is required" $gc.image | quote }}
+              imagePullPolicy: {{ $gc.imagePullPolicy }}
+              args:
+                - --config=/etc/chill-gc/config.json
+                - {{ printf "--store-name=%s" $storeName | quote }}
+                - {{ printf "--store-endpoint=%s" $endpoint | quote }}
+                - {{ printf "--store-bucket=%s" (required "evidenceStore.connection.bucket is required for observation GC" .Values.evidenceStore.connection.bucket) | quote }}
+                - {{ printf "--store-region=%s" .Values.evidenceStore.connection.region | quote }}
+                - {{ printf "--timeout=%s" $gc.timeout | quote }}
+              env:
+                - name: AWS_ACCESS_KEY_ID
+                  valueFrom:
+                    secretKeyRef:
+                      name: {{ $secret }}
+                      key: {{ .Values.evidenceStore.credentialsSecret.accessKeyKey | quote }}
+                - name: AWS_SECRET_ACCESS_KEY
+                  valueFrom:
+                    secretKeyRef:
+                      name: {{ $secret }}
+                      key: {{ .Values.evidenceStore.credentialsSecret.secretKeyKey | quote }}
+                {{- with .Values.evidenceStore.credentialsSecret.sessionTokenKey }}
+                - name: AWS_SESSION_TOKEN
+                  valueFrom:
+                    secretKeyRef:
+                      name: {{ $secret }}
+                      key: {{ . | quote }}
+                {{- end }}
+              resources:
+                {{- toYaml $gc.resources | nindent 16 }}
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities:
+                  drop: [ALL]
+              volumeMounts:
+                - name: config
+                  mountPath: /etc/chill-gc
+                  readOnly: true
+                - name: archive
+                  mountPath: {{ $gc.mountPath | quote }}
+                  readOnly: true
+          volumes:
+            - name: config
+              configMap:
+                name: {{ $name }}
+            - name: archive
+              persistentVolumeClaim:
+                claimName: {{ required "evidenceStore.observationGC.claimName is required" $gc.claimName | quote }}
+                readOnly: true
+{{- end }}

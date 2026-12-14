@@ -107,6 +107,50 @@ func writeArchivedObservation(t *testing.T, archive *readableObservationArchive,
 	return key
 }
 
+func TestObservationArchiveCompletionMarkerFailureRetainsHour(t *testing.T) {
+	ctx := context.Background()
+	archive := &observationArchive{directory: t.TempDir(), failKey: observationArchiveComplete}
+	log, clock := clockedObservationLog(t, ObservationLogConfig{Writer: archive}, observationTestHour)
+	seedObservationMinutes(t, log, clock, observationTestHour.Add(time.Second))
+	hour := filepath.Join(log.root, observationHour(observationTestHour))
+	markerKey := observationArchivePrefix + observationHour(observationTestHour) + "/" + observationArchiveComplete
+	clock.set(observationTestHour.Add(3 * time.Hour))
+	if err := log.Flush(ctx); err == nil {
+		t.Fatal("completion marker failure was hidden")
+	}
+	if log.archived[observationTestHour] {
+		t.Fatal("marker failure marked the hour archived")
+	}
+	if _, err := os.Stat(hour); err != nil {
+		t.Fatalf("marker failure lost its local hour: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(archive.directory, markerKey)); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("failed completion marker exists: %v", err)
+	}
+	for _, stream := range []string{observationRequestStream, observationSchedulerStream, observationManagementStream, observationCatalogStream} {
+		key := observationArchivePrefix + observationHour(observationTestHour) + "/" + stream + ".jsonl.gz"
+		if _, err := os.Stat(filepath.Join(archive.directory, key)); err != nil {
+			t.Fatalf("stream %s was not uploaded before marker failure: %v", stream, err)
+		}
+	}
+	archive.failKey = ""
+	if err := log.Flush(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if !log.archived[observationTestHour] {
+		t.Fatal("marker retry did not mark the hour archived")
+	}
+	if _, err := os.Stat(hour); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("completed retry retained the expired local hour: %v", err)
+	}
+	if info, err := os.Stat(filepath.Join(archive.directory, markerKey)); err != nil || info.Size() <= 0 {
+		t.Fatalf("completion marker must be nonempty: %v %v", info, err)
+	}
+	if archive.puts[markerKey] != 2 || archive.order[len(archive.order)-1] != markerKey {
+		t.Fatalf("marker retry did not publish last: puts=%d order=%v", archive.puts[markerKey], archive.order)
+	}
+}
+
 func TestObservationArchiveTransparentReadsAndCatalog(t *testing.T) {
 	ctx := context.Background()
 	archive := newReadableObservationArchive(t)
@@ -147,6 +191,9 @@ func TestObservationArchiveTransparentReadsAndCatalog(t *testing.T) {
 		}
 	}
 	checkArchivedLoadWindow(t, restarted, from, to, wantLoad)
+	if rows, err := restarted.CapacityRecords(ctx, []string{"missing"}); err != nil || len(rows) != 0 {
+		t.Fatalf("capacity archive scan did not ignore the completion marker: %+v %v", rows, err)
+	}
 	page, next, gap, coverage, err := restarted.SchedulerObservationPage(ctx, from, to, 1, 0, SchedulerObservationSelection{})
 	if err != nil || len(page) != 1 || page[0].Snapshot.Workloads[0].UID != archiveTestUID || next != 1 || gap != nil || coverage.Sources[0].Source != observationArchiveSource {
 		t.Fatalf("archive first page/catalog: %+v %d %v", page, next, err)

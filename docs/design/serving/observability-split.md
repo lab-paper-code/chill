@@ -78,7 +78,7 @@ Complete는 모든 read/close와 gzip.Close 성공 뒤다. immutable complete의
 
 request timeout은 각 SDK 호출의 retry/backoff 포함 상한이다. Flush 전체에 같은 짧은 deadline을 씌우지 않는다. archive는 serve loop 밖에서 실행하고 종료 때 cancel과 join한다. 종료 Close는 로컬 Sync/Close를 하며 실패 raw는 다음 boot에서 게시한다.
 
-retention은 hour 시작 기준 양수 duration, 기본 2시간이다. 모든 stream이 Created/Existing이고 미완료 assigned pin이 없을 때만 삭제한다. upload 실패 hour와 이후, 미완료가 참조한 hour를 유지한다. S3 지연이 PVC를 채우면 append 실패와 health 오류로 드러난다.
+retention은 hour 시작 기준 양수 duration, 기본 2시간이다. 모든 stream이 Created/Existing이고 immutable 비어 있지 않은 `_complete` 게시까지 성공하며 미완료 assigned pin이 없을 때만 로컬 hour를 삭제한다. upload나 완료 표시 실패 hour와 이후, 미완료가 참조한 hour를 유지한다. 원격 보관은 별도 opt-in `evidenceStore.observationGC`가 실제 PVC 사용률과 설정된 최소 보존 기간으로 제어한다([정책과 복구 한계](../profiling/components/evidence-store.md#observation-archive-pressure-policy)). S3 지연이나 삭제 가능한 자료 부족으로 PVC가 차면 append 실패와 health 오류로 드러난다.
 
 ## Capture와 읽기 일관성
 

@@ -69,15 +69,47 @@ Workers receive delivery and Secret references through their Job. They do not
 discover Services or read Kubernetes Secrets. In-flight Runs recover their
 original binding. See [worker delivery](measurement-worker.md#runconfig-and-delivery-inputs).
 
-Disabling/deleting the operand retains PVC and objects. There is no automatic
-GC, retention, backup or disaster-recovery policy. Credentials are created once
-in an immutable retained Secret. PVC growth requires CSI support; shrink and
+Disabling/deleting the operand retains PVC and objects. Observation archives
+have an opt-in pressure policy at `evidenceStore.observationGC`; measurement,
+profile and experiment objects have no automatic retention policy. This is not
+a backup or disaster-recovery mechanism. Credentials are created once in an
+immutable retained Secret. PVC growth requires CSI support; shrink and
 StorageClass replacement are rejected.
 
 The engine IAM directory is `/data/.iam` on the retained PVC, initialized by a
 non-root init container. Evaluation writes use separately provisioned credentials;
 permitted object operations remain an installation security boundary. Root
 credentials remain management/bootstrap credentials.
+
+## Observation archive pressure policy
+
+`cmd/observation-gc` runs independently of ChillServer as a CronJob. The policy
+selects the store PVC, hourly archive prefixes, high/low usage percentages,
+minimum age and schedule in Helm values. It measures the mounted filesystem's
+actual usage, not the sum of object sizes. Required Pod affinity co-locates the
+read-only mount with the store Pod for ReadWriteOnce volumes; deletion uses S3.
+The PVC, S3 binding and selector must all refer to the same store.
+
+The job does no listing below the high watermark. At or above it, it deletes
+completed hourly groups oldest first until usage reaches the low watermark.
+Eligibility starts after the end of the hour plus the configured minimum age.
+An hour without `_complete`, an invalid hour, or a group containing unrelated
+objects is protected. The completion marker is deleted last; a partial deletion
+keeps it so the next job can continue. Insufficient eligible data or an IO error
+fails the job visibly. CronJob `Forbid` prevents scheduled runs from overlapping;
+operators must not launch a concurrent manual job.
+
+ChillServer publishes the immutable nonempty `_complete` marker only after
+every stream upload succeeds. Existing unmarked archives are not automatically
+eligible. An operator must retain an inventory and prove a legacy hour was
+fully published before explicitly marking it; never infer completion from the
+presence of one stream. Restore quota headroom before restarting a writer that
+has already failed. Preserve local unarchived hours and finalized measurement
+records. If protected data alone fills the volume, this policy cannot reclaim it:
+increase capacity or explicitly retire other evidence under its owner's policy.
+
+Expired observation hours no longer support historical observation queries.
+Export required campaign evidence before allowing its hours to expire.
 
 ## Limits
 

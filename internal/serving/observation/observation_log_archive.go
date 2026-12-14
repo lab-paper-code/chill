@@ -13,13 +13,16 @@ import (
 	serving "github.com/lab-paper-code/chill/internal/serving"
 )
 
-const observationArchivePrefix = "serving/observations." + observationVersion + "/"
+const (
+	observationArchivePrefix   = "serving/observations." + observationVersion + "/"
+	observationArchiveComplete = "_complete"
+)
 
 // archive uploads each past hour as one gzip object per stream. Equal input
 // makes equal bytes, so a repeated upload is Existing. A past hour no longer
-// changes, so an hour whose streams all succeeded is marked and not sent
-// again; after a partial failure every stream of the hour is sent again. An
-// hour is deleted once it is marked and its start is past the retention period.
+// changes, so an hour whose streams and immutable completion marker all succeeded
+// is marked and not sent again; after a partial failure every stream is sent again.
+// An hour is deleted once it is marked and its start is past the retention period.
 // The oldest hour holding the assigned row of an unsettled request, and every later
 // hour, stay for RestartDrain.
 func (l *ObservationLog) archive(ctx context.Context) error {
@@ -49,6 +52,14 @@ func (l *ObservationLog) archive(ctx context.Context) error {
 		if !l.archived[hour] {
 			for _, stream := range observationStreams {
 				failed = errors.Join(failed, l.upload(ctx, hour, stream))
+			}
+			if failed == nil {
+				_, failed = l.config.Writer.StreamImmutable(ctx, evidencestore.ObjectLocation{
+					Store: l.config.Store, Key: observationArchivePrefix + observationHour(hour) + "/" + observationArchiveComplete,
+				}, func(output io.Writer) error {
+					_, err := io.WriteString(output, "\n")
+					return err
+				})
 			}
 			l.archived[hour] = failed == nil
 		}

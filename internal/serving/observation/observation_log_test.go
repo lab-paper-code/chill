@@ -30,7 +30,8 @@ type observationArchive struct {
 	mu        sync.Mutex
 	outcomes  map[string]evidencestore.CreateOutcome
 	// puts counts every call per key, failed ones included.
-	puts map[string]int
+	puts  map[string]int
+	order []string
 }
 
 func (a *observationArchive) StreamImmutable(_ context.Context, location evidencestore.ObjectLocation, produce func(io.Writer) error) (evidencestore.Receipt, error) {
@@ -44,6 +45,7 @@ func (a *observationArchive) StreamImmutable(_ context.Context, location evidenc
 		a.puts = map[string]int{}
 	}
 	a.puts[identity.Key]++
+	a.order = append(a.order, identity.Key)
 	a.mu.Unlock()
 	if a.fail || a.failKey != "" && strings.Contains(identity.Key, a.failKey) {
 		return evidencestore.Receipt{}, errors.New("archive unavailable")
@@ -321,10 +323,26 @@ func TestObservationArchiveRetriesFailedHour(t *testing.T) {
 	if err := observationLog.Flush(ctx); err == nil {
 		t.Fatal("failed stream upload was hidden")
 	}
+	markerKey := observationArchivePrefix + "20261020T10/" + observationArchiveComplete
+	if archive.puts[markerKey] != 0 || observationLog.archived[observationTestHour] {
+		t.Fatal("partial stream upload marked the hour complete")
+	}
+	if _, err := os.Stat(filepath.Join(archive.directory, markerKey)); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("partial stream upload published a marker: %v", err)
+	}
+	if _, err := os.Stat(hour); err != nil {
+		t.Fatalf("failed archive lost its local hour: %v", err)
+	}
 	archive.failKey = ""
 	clock.set(observationTestHour.Add(time.Hour + 6*time.Minute))
 	if err := observationLog.Flush(ctx); err != nil {
 		t.Fatal(err)
+	}
+	if archive.order[len(archive.order)-1] != markerKey {
+		t.Fatalf("completion marker was not uploaded last: %v", archive.order)
+	}
+	if info, err := os.Stat(filepath.Join(archive.directory, markerKey)); err != nil || info.Size() <= 0 {
+		t.Fatalf("completion marker must be nonempty: %v %v", info, err)
 	}
 	// Hours written before resources/cluster were introduced remain archivable.
 	writtenStreams := []string{observationRequestStream, observationSchedulerStream, observationManagementStream, observationCatalogStream}
@@ -354,6 +372,9 @@ func TestObservationArchiveRetriesFailedHour(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(observationLog.root, "20261020T11")); err != nil {
 		t.Fatalf("the previous hour was deleted: %v", err)
+	}
+	if archive.puts[markerKey] != 1 {
+		t.Fatalf("completed hour marker sent %d times, want 1", archive.puts[markerKey])
 	}
 	for _, stream := range writtenStreams {
 		key := observationArchivePrefix + "20261020T10/" + stream + ".jsonl.gz"

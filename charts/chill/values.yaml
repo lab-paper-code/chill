@@ -23,6 +23,26 @@ evidenceStore:
     accessKeyKey: access-key
     secretKeyKey: secret-key
     sessionTokenKey: ""
+  # Opt-in pressure retention for completed hourly observation archives only.
+  # The PVC and selector must identify the SAME store as connection above.
+  observationGC:
+    enabled: false
+    image: ""
+    imagePullPolicy: IfNotPresent
+    schedule: "*/5 * * * *"
+    timeout: 4m
+    activeDeadlineSeconds: 270
+    claimName: ""
+    storePodSelector: {}
+    mountPath: /archive
+    highWatermarkPercent: 80
+    lowWatermarkPercent: 65
+    minimumAge: 24h
+    prefixes: []
+    completionMarker: _complete
+    resources:
+      requests: {cpu: 10m, memory: 32Mi}
+      limits: {cpu: 200m, memory: 128Mi}
 
 crds:
   enabled: true

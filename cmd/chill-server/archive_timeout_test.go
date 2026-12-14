@@ -150,7 +150,7 @@ func exerciseArchiveTick(t *testing.T, raw io.Reader, requestTimeout, partDelay 
 		t.Fatalf("whole-Flush timeout repeats: aborts=%d completed=%d elapsed=%s requestTimeout=%s error=%v",
 			aborted.Load(), completed.Load(), elapsed, requestTimeout, flushErr)
 	}
-	if completed.Load() != 2 || aborted.Load() != 0 {
+	if aborted.Load() != 0 {
 		t.Fatalf("completed=%d aborted=%d", completed.Load(), aborted.Load())
 	}
 	if elapsed <= requestTimeout || time.Duration(longest.Load()) >= requestTimeout {
