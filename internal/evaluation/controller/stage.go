@@ -18,6 +18,8 @@ import (
 
 var errParentPending = errors.New("parent has not recorded active child")
 var errParentRequired = errors.New(api.EvaluationReasonParentRequired)
+var errParentDeleting = errors.New("parent or stage deletion requested")
+var errStageStopped = errors.New("stage execution has stopped")
 
 type StageReconciler struct{ Runtime }
 
@@ -48,6 +50,18 @@ func (r *Runtime) activeParent(ctx context.Context, stage *api.EvaluationStage) 
 		}
 	}
 	return nil, errParentPending
+}
+
+// Ownership remains available during cleanup; new effects also require a live run.
+func (r *Runtime) effectParent(ctx context.Context, stage *api.EvaluationStage) (*api.EvaluationRun, error) {
+	parent, err := r.activeParent(ctx, stage)
+	if err != nil {
+		return nil, err
+	}
+	if !parent.DeletionTimestamp.IsZero() || !stage.DeletionTimestamp.IsZero() {
+		return nil, errParentDeleting
+	}
+	return parent, nil
 }
 func (r *StageReconciler) Reconcile(ctx context.Context, req ctrl.Request) (result ctrl.Result, err error) {
 	stage := &api.EvaluationStage{}
@@ -130,15 +144,10 @@ func (r *StageReconciler) Reconcile(ctx context.Context, req ctrl.Request) (resu
 func (r *StageReconciler) reconcileSteps(ctx context.Context, parent *api.EvaluationRun, stage *api.EvaluationStage) (ctrl.Result, error) {
 	before := stage.DeepCopy()
 	failed := meta.IsStatusConditionFalse(stage.Status.Conditions, api.EvaluationConditionExecutionComplete)
-	deleting := !stage.DeletionTimestamp.IsZero()
+	deleting := !stage.DeletionTimestamp.IsZero() || !parent.DeletionTimestamp.IsZero()
 	for _, step := range []string{api.EvaluationStepFactor, api.EvaluationStepStage, api.EvaluationStepJudge, api.EvaluationStepCleanupJobs} {
 		p := findProcedure(stage.Status.Procedures, step)
 		if p != nil && p.FinishedAt != nil {
-			continue
-		}
-		// Do not launch more measurement effects after failure/deletion; a running Job
-		// is still observed through its evidence boundary before producer cleanup.
-		if (failed || deleting) && step != api.EvaluationStepCleanupJobs && (p == nil || p.JobRef == nil) {
 			continue
 		}
 		p = procedure(&stage.Status.Procedures, step)
@@ -147,6 +156,13 @@ func (r *StageReconciler) reconcileSteps(ctx context.Context, parent *api.Evalua
 		result, done, err := r.advance(ctx, parent, stage, step, p)
 		stage.Status.JobRef = p.JobRef
 		stage.Status.PodRef = p.PodRef
+		if errors.Is(err, errParentDeleting) {
+			deleting = true
+			continue
+		}
+		if errors.Is(err, errStageStopped) {
+			continue
+		}
 		if errors.Is(err, errParentPending) {
 			return pending, nil
 		}
@@ -167,7 +183,7 @@ func (r *StageReconciler) reconcileSteps(ctx context.Context, parent *api.Evalua
 				return pending, r.patchStatus(ctx, stage, before)
 			}
 			if err := r.injections(ctx, parent, stage); err != nil {
-				if errors.Is(err, errParentPending) || errors.Is(err, errInjectionUpdated) {
+				if errors.Is(err, errParentPending) || errors.Is(err, errParentDeleting) || errors.Is(err, errInjectionUpdated) {
 					return pending, nil
 				}
 				return ctrl.Result{}, err

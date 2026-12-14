@@ -266,13 +266,14 @@ func assertInClusterFiles(t *testing.T, projected *corev1.ProjectedVolumeSource)
 
 func TestCompletedStageRecoversRequestedInjection(t *testing.T) {
 	for _, test := range []struct {
-		name, outcome          string
-		missingGO, readFailure bool
+		name, outcome                    string
+		missingGO, readFailure, deleting bool
 	}{
 		{name: "stored-complete", outcome: complete},
 		{name: "stored-unknown", outcome: injectionUnknown},
 		{name: "missing-result", outcome: injectionUnknown},
 		{name: "missing-GO-stored-complete", outcome: complete, missingGO: true},
+		{name: "stored-complete-deleting-parent", outcome: complete, deleting: true},
 		{name: "store-read-requeues", readFailure: true},
 	} {
 		t.Run(test.name, func(t *testing.T) {
@@ -301,6 +302,11 @@ func TestCompletedStageRecoversRequestedInjection(t *testing.T) {
 			if test.readFailure {
 				r.Store = func(context.Context, string, string, map[string]string) (ObjectStore, error) {
 					return readFaultStore{ObjectStore: store, Key: key, Err: errors.New("temporary result read failure")}, nil
+				}
+			}
+			if test.deleting {
+				if err := r.Client.Delete(ctx, parent); err != nil {
+					t.Fatal(err)
 				}
 			}
 			store.put(evidenceKey(parent.UID, scope(stage.Spec.StageID)+"/stage/result.json"), map[string]any{"schemaVersion": "evaluation-step.v1alpha1", "runUID": parent.UID, "stageUID": stage.UID, "stageID": stage.Spec.StageID, "step": api.EvaluationStepStage, "execution": map[string]string{"status": complete}, "startedAt": goAt, "finishedAt": fixtureTime.Add(-time.Second)})

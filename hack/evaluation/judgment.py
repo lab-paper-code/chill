@@ -10,6 +10,26 @@ import evidence_io
 HERE = Path(__file__).resolve().parent
 
 
+def verdict(judgment):
+    if judgment.get('measurement'):
+        return judgment['measurement']
+    components = judgment.get('components', {})
+    injection = components.get('injection', {}).get('status')
+    if injection == 'INVALID':
+        return {'verdict': 'INVALID', 'reason': 'InjectionInvalid'}
+    if components.get('generator', {}).get('status') == 'INVALID':
+        return {'verdict': 'INVALID', 'reason': 'GeneratorInvalid'}
+    if injection == 'NOT_REALIZED':
+        return {'verdict': 'NOT_EVALUATED', 'reason': 'InjectionIncomplete'}
+    status = components.get('slo', {}).get('status', judgment.get('status', 'NOT_EVALUATED'))
+    if status == 'INVALID':
+        return {'verdict': 'INVALID', 'reason': judgment.get('reason', 'MeasurementInvalid')}
+    if status in ('NOT_EVALUATED', 'NOT_READY', 'INCOMPLETE', 'UNKNOWN', 'INVALID_NO_LOAD', 'PARTIAL'):
+        return {'verdict': 'NOT_EVALUATED', 'reason': judgment.get('reason', 'NoLoad' if status == 'INVALID_NO_LOAD' else 'ObservationUnavailable')}
+    return {'verdict': 'FAIL' if status == 'FAIL' else 'PASS',
+            'reason': 'SLOFailed' if status == 'FAIL' else 'MeasurementComplete'}
+
+
 def collection_loss(planned, received, drained):
     """Missing evaluator client rows are not proof of unissued requests."""
     return 0 if drained else max(0, planned - received)
@@ -233,7 +253,7 @@ def energy_boundary(power, observations, declared_nodes):
                              for members, ats in variants.items()], 'rows': rows}
 
 
-def judge(binding, folder):
+def judge(binding, folder, *, generator_barrier=None):
     bound = evidence_io.load_binding(binding)
     config = bound['config']
     phase = evidence_io.load(folder / 'phase.json')
@@ -261,6 +281,14 @@ def judge(binding, folder):
     failures = None
     if config['evaluation'].get('failureInjection'):
         failures = evidence_io.load(folder / 'failure-events.json')
+    injection_status = 'NOT_REQUESTED'
+    if failures is not None:
+        records = [item.get('record', {}) for item in failures.get('records', [])]
+        plans = config['evaluation']['failureInjection']
+        injection_status = ('INVALID' if any(record.get('outcome') == 'INVALID' for record in records) else
+                            'REALIZED' if len(records) == len(plans) and
+                            {record.get('id') for record in records} == {plan['id'] for plan in plans} and
+                            all(record.get('outcome') == 'Complete' for record in records) else 'NOT_REALIZED')
     statuses = [row['D1'] for row in results.values()]
     measured = any(status in ('FAIL', 'OBSERVED_THRESHOLD_MET') for status in statuses)
     slo_status = ('FAIL' if 'FAIL' in statuses else 'PASS' if measured else
@@ -272,10 +300,7 @@ def judge(binding, folder):
                              'loadFidelity': {name: row['issuanceFidelity'] for name,row in results.items()},
                              'energy': {'offered': power.get('energyStatus'), 'drainInclusive': tail_power.get('energyStatus')},
                              'drain': phase.get('drain', {}),
-                             'injection': {'status': 'NOT_REQUESTED' if failures is None else 'REALIZED' if
-                                 len(failures.get('records', [])) == len(config['evaluation']['failureInjection']) and
-                                 all(item.get('record', {}).get('outcome') == 'Complete' for item in failures.get('records', []))
-                                 else 'NOT_REALIZED', 'evidence': failures}},
+                             'injection': {'status': injection_status, 'evidence': failures}},
               'ignoredKeys': config.get('ignoredKeys', []), 'failureScenarioEvidence': failures,
               'limitations': bound['limitations'], 'judgmentCriteria': ['independent SLO, load fidelity, energy, injection and drain facts']}
     decisions_path = folder / 'scheduler-decisions.json'
@@ -284,6 +309,12 @@ def judge(binding, folder):
     result['energyBoundary'] = energy_boundary(power, observations, declared_nodes)
     resources = folder / 'producer-resources.json'
     result['cgroups'] = evidence_io.load(resources) if resources.exists() else {'rows': [], 'meaning': 'No generator offered in this window'}
+    if generator_barrier is not None:
+        result['components']['generator'] = {'status': 'VALID' if generator_barrier['accepted'] else 'INVALID',
+                                              'evidence': generator_barrier}
+    result['measurement'] = verdict(result)
+    if result['measurement']['verdict'] == 'INVALID' or injection_status == 'NOT_REALIZED':
+        result['status'] = result['measurement']['verdict']
     # Keep per-request diagnostic evidence out of the compact verdict artifact.
     request_analysis = {'stage': phase['stage'], 'at': result['at'],
                         'requests': {name: {'requestAnalysis': row.pop('requestAnalysis'),
@@ -300,22 +331,18 @@ def judge(binding, folder):
 def summarize(binding, root, *, evaluation=None):
     stages = evaluation['stages'] if evaluation else []
     results = evaluation.get('results', {}) if evaluation else {}
-    measurements = [value.get('measurement', {}).get('verdict', 'NOT_EVALUATED') for value in results.values()]
-    if measurements:
-        selected = next(value.get('measurement', {'verdict': 'NOT_EVALUATED'}) for verdict in ('INVALID', 'NOT_EVALUATED', 'FAIL', 'PASS')
-                        for value in results.values()
-                        if value.get('measurement', {}).get('verdict', 'NOT_EVALUATED') == verdict)
-        status = 'MEASURED_DESCRIPTIVE' if selected.get('verdict') == 'PASS' else selected.get('verdict', 'NOT_EVALUATED')
-    else:
-        slo_statuses = [stage['kpis'].get('components', {}).get('slo', {}).get('status') for stage in stages]
-        status = 'FAIL' if 'FAIL' in slo_statuses else 'MEASURED_DESCRIPTIVE' if 'PASS' in slo_statuses else 'NOT_EVALUATED'
-    result = {'schema': 'e5-summary.v5', 'failurePolicy': 'v2', 'stages': stages, 'status': status, 'results': results,
-              'completeness': 'PARTIAL' if 'NOT_EVALUATED' in measurements or len(stages) < len(results) or any(
+    measurements = [verdict(value) for value in results.values()] if results else [verdict(stage['kpis']) for stage in stages]
+    selected = next((value for kind in ('INVALID', 'NOT_EVALUATED', 'FAIL', 'PASS')
+                     for value in measurements if value['verdict'] == kind),
+                    {'verdict': 'NOT_EVALUATED', 'reason': 'ObservationUnavailable'})
+    status = 'MEASURED_DESCRIPTIVE' if selected['verdict'] == 'PASS' else selected['verdict']
+    result = {'schema': 'e5-summary.v5', 'failurePolicy': 'v2', 'stages': stages, 'status': status, 'measurement': selected, 'results': results,
+              'completeness': 'PARTIAL' if any(value['verdict'] == 'NOT_EVALUATED' for value in measurements) or len(stages) < len(results) or any(
                   stage['kpis'].get('power', {}).get('complete') is False or stage['kpis']['status']=='PARTIAL' for stage in stages) else 'OBSERVED',
               'components': {'measurement': {key: value.get('measurement') for key,value in results.items()},
                              'execution': {key: value.get('execution') for key,value in results.items()},
                              'energy': {stage['id']: stage['kpis'].get('power') for stage in stages}}}
-    if measurements and selected.get('reason'):
+    if selected.get('reason'):
         result['reason'] = selected['reason']
     evidence_io.save(root / 'e5-summary.json', result)
     return result

@@ -122,9 +122,17 @@ func (r *Runtime) job(ctx context.Context, owner client.Object, run *api.Evaluat
 		if p.JobRef != nil {
 			return nil, errExecutionLost
 		}
-		// Recheck the live parent immediately before the only external effect.
+		// Cleanup still runs after deletion; new measurement effects do not.
 		if stage != nil {
-			if _, err = r.activeParent(ctx, stage); err != nil {
+			if step == api.EvaluationStepCleanupJobs {
+				_, err = r.activeParent(ctx, stage)
+			} else {
+				if meta.IsStatusConditionFalse(stage.Status.Conditions, api.EvaluationConditionExecutionComplete) {
+					return nil, errStageStopped
+				}
+				_, err = r.effectParent(ctx, stage)
+			}
+			if err != nil {
 				return nil, err
 			}
 		}

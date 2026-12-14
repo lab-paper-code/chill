@@ -454,7 +454,7 @@ class EvaluationTests(unittest.TestCase):
             for row in rows:
                 self.assertTrue(all(name + 'Error' in row for name in ('scheduler', 'kube', 'power', 'harness')))
 
-    def exercise_publication(self, lost=False, residual=False, measurement=None):
+    def exercise_publication(self, lost=False, residual=False, measurement=None, injection=None, barrier_accepted=True, artifact_slo='FAIL'):
         temporary_directory = tempfile.TemporaryDirectory
         with temporary_directory() as directory:
             root = Path(directory)
@@ -465,6 +465,10 @@ class EvaluationTests(unittest.TestCase):
             execution = {'runUID': 'run', 'runName': 'run', 'prepareCompleted': True, 'childRefs': [], 'inputSnapshotRef': reference}
             template = {'id': 'one', 'loadScenarioRef': {'name': 'load', 'uid': 'load-uid'}}
             spec['stages'] = [template]
+            if injection:
+                template['failureInjection'] = [{'id': 'fault', 'action': 'delete-serving-pod', 'offsetSeconds': 0}]
+                assembled['evaluation']['failureInjection'] = template['failureInjection']
+                assembled['traceOffsets'] = {NAME: [1]}
             scenario['ref'] = {'name': 'load', 'uid': 'load-uid'}
             path = root / 'config.json'
             evidence_io.save(path, assembled)
@@ -485,9 +489,9 @@ class EvaluationTests(unittest.TestCase):
             records.update({'experiments/run/run/' + step + '/result.json': complete for step in ('prepare', 'finish')})
             if measurement:
                 records['experiments/run/stages/one/judge/result.json']['measurement'] = measurement
-                request['D1'] = 'FAIL'
-                evidence_io.save(scope / 'judgment.json', {'schema': 'e5-judgment.v4', 'status': 'FAIL',
-                    'requests': {NAME: request}, 'components': {'slo': {'status': 'FAIL'}},
+                request['D1'] = 'FAIL' if artifact_slo == 'FAIL' else 'OBSERVED_THRESHOLD_MET'
+                evidence_io.save(scope / 'judgment.json', {'schema': 'e5-judgment.v4', 'status': 'FAIL' if artifact_slo == 'FAIL' else 'MEASURED_DESCRIPTIVE',
+                    'requests': {NAME: request}, 'components': {'slo': {'status': artifact_slo}},
                     'power': {'complete': True, 'wholePoolJoules': 1}})
             if lost:
                 execution['childRefs'] = [{'stageID': 'one', 'uid': 'stage', 'name': 'stage',
@@ -505,6 +509,55 @@ class EvaluationTests(unittest.TestCase):
                 evidence_io.save(destination, records[ref['key']])
             context = SimpleNamespace(run=run, spec=spec, execution=execution, config=config, snapshot=snapshot,
                                       store=SimpleNamespace(name='store', get=get))
+            if injection:
+                prefix = 'experiments/run/stages/one'
+                records[prefix + '/injections/fault.json'] = {'runUID': 'run', 'stageUID': 'stage', 'stageID': 'one',
+                    'record': {'id': 'fault', 'scheduledAt': START, 'outcome': injection,
+                               **({'reason': 'InjectionInvalid'} if injection == 'INVALID' else {})}}
+                evidence_io.save(scope.parent / 'binding.json', bound)
+                evidence_io.save(scope / 'phase.json', {'stage': bound['schedule'][0], 'startUTC': START, 'endUTC': END,
+                    'drainedUTC': END, 'starts': {NAME: {'at': START, 'monotonicNS': 100}}})
+                evidence_io.save(scope / 'generator-barrier.json', {'accepted': barrier_accepted})
+                power = archive.meter_energy(power_window(), spec['powerMeasurement'], spec['judgment']['energyCoverage'], START, END)
+                for name in ('power.json', 'power-drain-inclusive.json'):
+                    evidence_io.save(scope / name, power)
+                row = {'requestIndex': 0, 'requestID': 'r0', 'scheduledOffsetNs': 1, 'scheduledMonotonicNS': 101,
+                       'sentMonotonicNS': 101, 'finishedMonotonicNS': 100000101, 'issued': True,
+                       'status': 200, 'outcome': 'completed', 'elapsedNanos': 100000000}
+                (scope / (NAME + '-client.jsonl')).write_text(json.dumps(row) + '\n')
+                indexed = {scenario['workloads'][0]['uid']: {'errors': [],
+                    'identities': [{'workloadUID': scenario['workloads'][0]['uid'], 'definitionID': 'observed-definition'}],
+                    'summary': {'uniqueRequests': 1}, 'finals': {
+                        'r0': {'outcome': 'completed', 'executionComplete': True, 'elapsedNanos': 100000000}}}}
+                harness = object.__new__(evaluation.Harness)
+                harness.run, harness.root = run, scope.parent
+                harness.scope, harness.prefix = 'stages/one', prefix
+                harness.spec = {**spec, **template}
+                harness.execution = {'runUID': 'run', 'stageUID': 'stage', 'stageID': 'one'}
+                harness.progress_records = []
+                harness.store = context.store
+                def upload(path, key):
+                    records[key] = evidence_io.load(path) if path.suffix == '.json' else path.read_text()
+                    return {'store': 'store', 'key': key, 'size': path.stat().st_size}
+                harness.upload = upload
+                original_module = evidence_io.module
+                def modules(name, path):
+                    return SimpleNamespace(iter_request_indexes=lambda *args, **kwargs: indexed) if name == 'evaluation_raw' else original_module(name, path)
+                with patch.object(evidence_io, 'module', side_effect=modules), patch.object(input_snapshot, 'open_snapshot'), patch('builtins.print'):
+                    code = harness.execute('judge')
+                expected = {'verdict': 'INVALID', 'reason': 'InjectionInvalid'} if injection == 'INVALID' else (
+                    {'verdict': 'INVALID', 'reason': 'GeneratorInvalid'} if not barrier_accepted else
+                    {'verdict': 'PASS', 'reason': 'MeasurementComplete'} if injection == 'Complete' else
+                    {'verdict': 'NOT_EVALUATED', 'reason': 'InjectionIncomplete'})
+                self.assertEqual(code, 0 if expected['verdict'] == 'PASS' else 2)
+                judge_result = records[prefix + '/judge/result.json']
+                self.assertEqual(judge_result['measurement'], expected)
+                self.assertEqual(judge_result['execution'], complete['execution'])
+                judgment = records[prefix + '/judge/artifacts/measured/judgment.json']
+                self.assertEqual(judgment['measurement'], expected)
+                self.assertEqual(judgment['components']['slo']['status'], 'PASS')
+                if expected['verdict'] == 'INVALID':
+                    self.assertEqual(judgment['status'], 'INVALID')
             def publish(args, **kwargs):
                 manifest = evidence_io.load(args[args.index('--manifest') + 1])
                 summary = evidence_io.load(manifest['summary']['localPath'])
@@ -513,7 +566,19 @@ class EvaluationTests(unittest.TestCase):
                     self.assertEqual(summary['outcome']['measurement'], measurement)
                     self.assertEqual(summary['outcome']['execution'], complete['execution'])
                     self.assertEqual(summary['outcome']['cleanup']['status'], 'Complete')
-                    self.assertEqual(summary['stages'][0]['kpis']['requests'][NAME]['D1'], 'FAIL')
+                    self.assertEqual(summary['stages'][0]['kpis']['measurement'], measurement)
+                    self.assertEqual(summary['stages'][0]['kpis']['status'], measurement['verdict'])
+                    self.assertEqual(summary['stages'][0]['kpis']['components']['slo']['status'], artifact_slo)
+                    self.assertEqual(summary['stages'][0]['kpis']['requests'][NAME]['D1'], 'FAIL' if artifact_slo == 'FAIL' else 'OBSERVED_THRESHOLD_MET')
+                if injection:
+                    self.assertEqual(summary['status'], 'MEASURED_DESCRIPTIVE' if expected['verdict'] == 'PASS' else expected['verdict'])
+                    self.assertEqual(summary['outcome']['measurement'], expected)
+                    self.assertEqual(summary['outcome']['stages'][0]['measurement'], expected)
+                    self.assertEqual(summary['outcome']['execution'], complete['execution'])
+                    self.assertEqual(summary['outcome']['cleanup']['status'], 'Complete')
+                    self.assertEqual(summary['stages'][0]['kpis']['measurement'], expected)
+                    self.assertEqual(summary['stages'][0]['kpis']['components']['slo']['status'], 'PASS')
+                    self.assertEqual(summary['stages'][0]['kpis']['requests'][NAME]['D1'], 'OBSERVED_THRESHOLD_MET')
                 row = summary['stages'][0]['kpis']['requests'][NAME]
                 declared = summary['definition']['workloads'][0]
                 source = row['identitySource']
@@ -545,6 +610,17 @@ class EvaluationTests(unittest.TestCase):
         self.exercise_publication(measurement={'verdict': 'INVALID', 'reason': 'GeneratorInvalid'})
         self.exercise_publication(measurement={'verdict': 'FAIL', 'reason': 'SLOFailed'})
 
+    def test_historical_generator_invalid_wins_over_passing_slo_artifact(self):
+        self.exercise_publication(measurement={'verdict': 'INVALID', 'reason': 'GeneratorInvalid'}, artifact_slo='PASS')
+
+    def test_injection_outcomes_survive_passing_slo_judgment_and_publication(self):
+        for outcome in ('INVALID', 'Requested', 'Unknown', 'Complete'):
+            with self.subTest(outcome=outcome):
+                self.exercise_publication(injection=outcome)
+
+    def test_generator_invalid_is_persisted_in_judgment_and_publication(self):
+        self.exercise_publication(injection='Complete', barrier_accepted=False)
+
     def test_all_no_load_stages_cannot_become_summary_pass(self):
         with tempfile.TemporaryDirectory() as directory:
             stages = [{'id': 'one', 'kpis': {'status': 'PARTIAL', 'components': {'slo': {'status': 'INVALID_NO_LOAD'}}}},
@@ -553,7 +629,7 @@ class EvaluationTests(unittest.TestCase):
             for records in (results, {}):
                 summary = judgment_rules.summarize(None, Path(directory), evaluation={'stages': stages, 'results': records})
                 self.assertEqual(summary['status'], 'NOT_EVALUATED')
-                self.assertEqual(publication.verdict(summary)['verdict'], 'NOT_EVALUATED')
+                self.assertEqual(judgment_rules.verdict(summary)['verdict'], 'NOT_EVALUATED')
 
     def test_diagnostic_authorization_failures_remain_fatal(self):
         controller = object.__new__(conductor.CPO)
@@ -621,7 +697,7 @@ class EvaluationTests(unittest.TestCase):
                 self.assertEqual(result['components']['energy'], {'offered': 'PARTIAL', 'drainInclusive': 'UNAVAILABLE'})
                 self.assertEqual(result['components']['injection']['status'], 'NOT_REALIZED')
                 self.assertEqual(result['components']['loadFidelity'][other]['generatorQuality']['status'], 'OBSERVED')
-                self.assertEqual(publication.verdict(result)['verdict'], 'FAIL')
+                self.assertEqual(judgment_rules.verdict(result), {'verdict': 'NOT_EVALUATED', 'reason': 'InjectionIncomplete'})
                 evidence_io.save(root / 'power.json', missing)
                 no_power = judgment_rules.judge(root / 'binding.json', root)
                 self.assertEqual(no_power['requests'][other]['deadlineSuccess'], 2)
@@ -641,7 +717,7 @@ class EvaluationTests(unittest.TestCase):
                     (root / (name + '-client.jsonl')).write_text(''.join(json.dumps(row)+'\n' for row in clients[name]))
                 no_load = judgment_rules.judge(root / 'binding.json', root)
                 self.assertEqual(no_load['components']['slo']['status'], 'INVALID_NO_LOAD')
-                self.assertEqual(publication.verdict(no_load)['verdict'], 'NOT_EVALUATED')
+                self.assertEqual(judgment_rules.verdict(no_load), {'verdict': 'NOT_EVALUATED', 'reason': 'InjectionIncomplete'})
                 self.assertEqual(no_load['power']['energyStatus'], 'MEASURED')
                 for name in names:
                     self.assertEqual(no_load['requests'][name]['substages'][0]['D1'], 'INVALID_NO_LOAD')
@@ -1879,7 +1955,7 @@ class EvaluationTests(unittest.TestCase):
             self.assertEqual(judgment['requests'][NAME]['offered'], 2)
             self.assertEqual(judgment['requests'][NAME]['deadlineSuccess'], 0)
             self.assertEqual(judgment['requests'][NAME]['issuanceFidelity']['generatorQuality']['status'], 'OBSERVED')
-            self.assertEqual(publication.verdict(judgment)['verdict'], 'FAIL')
+            self.assertEqual(judgment_rules.verdict(judgment)['verdict'], 'FAIL')
             self.assertEqual(judgment['requests'][NAME]['substages'][0]['offered'], 2)
             self.assertEqual(judgment['requests'][NAME]['definitionID'], 'definition')
             cutoff = '2026-11-03T00:00:31Z'
@@ -2074,7 +2150,7 @@ class EvaluationTests(unittest.TestCase):
                 self.assertEqual(status['provisionalD1']['asOf'], START)
                 self.assertTrue(status['lastProgressAt'])
                 published_before_judge = len(attempts)
-                with patch.object(evaluation.judgment, 'judge', return_value={}), patch.object(evaluation.publication, 'verdict', return_value={'verdict': 'PASS'}):
+                with patch.object(evaluation.judgment, 'judge', return_value={'measurement': {'verdict': 'PASS'}}):
                     harness.judge()
                 self.assertEqual(len(attempts), published_before_judge, 'offline judge must not call Kubernetes')
                 self.assertEqual([row['phase'] for row in status['progress']], ['loadStarted', 'loadEnded'])
@@ -2154,7 +2230,7 @@ class EvaluationTests(unittest.TestCase):
                                for i, value in enumerate(verdicts)}
                     summary = judgment_rules.summarize(None, Path(directory),
                         evaluation={'stages': stages, 'results': results})
-                    self.assertEqual(publication.verdict(summary), {'verdict': expected,
+                    self.assertEqual(judgment_rules.verdict(summary), {'verdict': expected,
                         'reason': {'INVALID': 'GeneratorInvalid', 'NOT_EVALUATED': 'NotStarted',
                                    'FAIL': 'SLOFailed', 'PASS': 'MeasurementComplete'}[expected]})
 

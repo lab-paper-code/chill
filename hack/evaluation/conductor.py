@@ -918,7 +918,7 @@ def main():
         evidence_io.save(args.out, bind(args.config))
     elif args.command == 'judge':
         import judgment
-        return 2 if judgment.judge(args.binding, args.out)['components']['slo']['status'] in ('INVALID_NO_LOAD','NOT_EVALUATED') else 0
+        return 2 if judgment.judge(args.binding, args.out)['measurement']['verdict'] in ('INVALID','NOT_EVALUATED') else 0
     else:
         print(evidence_io.module('evaluation_tables', HERE / 'tables.py').render(args.out, REPO))
     return 0

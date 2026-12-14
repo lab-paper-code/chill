@@ -13,7 +13,6 @@ import archive
 import conductor
 import evidence_io
 import judgment
-import publication
 import raw
 import tables
 from test_evaluation import fixture, power_window, NAME, START, END
@@ -123,7 +122,7 @@ class RecoveryGapTests(unittest.TestCase):
                 projected = tables.publication_requests(judged)[NAME]
                 self.assertEqual(projected['D1'], expected)
                 self.assertEqual(len(projected['observationGaps']), int(expected in ('NOT_EVALUATED', 'NOT_OFFERED')))
-                self.assertEqual(publication.verdict(judged)['verdict'], 'NOT_EVALUATED' if expected == 'NOT_OFFERED' else expected)
+                self.assertEqual(judgment.verdict(judged)['verdict'], 'NOT_EVALUATED' if expected == 'NOT_OFFERED' else expected)
                 if label == 'zero-offer':
                     self.assertEqual([part['D1'] for part in projected['substages']], ['NOT_OFFERED', 'NOT_OFFERED'])
                 if label == 'ordinary-slo-failure':

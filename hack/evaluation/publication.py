@@ -13,13 +13,6 @@ HERE=Path(__file__).resolve().parent
 REPO=HERE.parent.parent
 
 
-def verdict(judgment):
-    status=judgment.get('components',{}).get('slo',{}).get('status',judgment['status'])
-    if status == 'INVALID': return {'verdict':'INVALID','reason':judgment.get('reason','MeasurementInvalid')}
-    if status in ('NOT_EVALUATED','NOT_READY','INCOMPLETE','UNKNOWN','INVALID_NO_LOAD'): return {'verdict':'NOT_EVALUATED','reason':judgment.get('reason','NoLoad' if status=='INVALID_NO_LOAD' else 'ObservationUnavailable')}
-    return {'verdict':'FAIL' if status=='FAIL' else 'PASS','reason':'SLOFailed' if status=='FAIL' else 'MeasurementComplete'}
-
-
 def publish(context):
     tables=input_snapshot.module('evaluation_tables',HERE/'tables.py');stages=[];results={};artifacts=[];procedures={};actual_specs={};stage_outcomes=[]
     prepare_failed=context.execution.get('prepareCompleted') is False
@@ -40,6 +33,7 @@ def publish(context):
             result=input_snapshot.load(result_path)
         except FileNotFoundError:
             result={'execution':{'status':'Failed','reason':'NotStarted'},'measurement':{'verdict':'NOT_EVALUATED','reason':'NotStarted'},'artifacts':[]}
+        measured=result.get('measurement',{'verdict':'NOT_EVALUATED','reason':'NotStarted'})
         results[sid]=result;artifacts.extend(result['artifacts'])
         procedures[sid]={}
         for step in ('factor','stage','judge','cleanup-jobs'):
@@ -67,7 +61,7 @@ def publish(context):
             if original!=injection_outcome and reason!=original: reason=original+': '+reason
             injections.append({'id':plan['id'],'action':plan['action'],'outcome':injection_outcome,'reason':reason,'scheduledOffsetSeconds':plan['offsetSeconds'],'actualOffsetSeconds':record.get('actualOffsetSeconds')})
         cleanup=child['cleanup-jobs']
-        stage_outcomes.append({'id':sid,'execution':execution_outcome(child.values()),'measurement':result.get('measurement',{'verdict':'NOT_EVALUATED','reason':'NotStarted'}),'cleanup':cleanup.get('cleanup',not_started),'injections':injections})
+        stage_outcomes.append({'id':sid,'execution':execution_outcome(child.values()),'measurement':measured,'cleanup':cleanup.get('cleanup',not_started),'injections':injections})
         phase_path=scope/'measured/phase.json'
         if not phase_path.exists(): continue
         phase=input_snapshot.load(phase_path);judgment=tables.sections(scope/'measured/judgment.json')
@@ -79,10 +73,11 @@ def publish(context):
                 snapshot_source,
                 phase_source,scope/'measured',context.run,requests)
             power=judgment.get('power') or {}
-            kpis={'failurePolicy':'v2','status':judgment['status'],'components':judgment['components'],'requests':requests,
+            kpis={'failurePolicy':'v2','status':'MEASURED_DESCRIPTIVE' if measured['verdict']=='PASS' else measured['verdict'],'components':judgment['components'],'requests':requests,
                   'wholePoolJoules':power.get('wholePoolJoules') if power.get('complete') else None,
                   'power':power,'powerDrainInclusive':judgment.get('powerDrainInclusive'),'limitations':bound['limitations']}
             kpis['energyBoundary'] = judgment.get('energyBoundary')
+            kpis['measurement'] = measured
             kpis.update(judgment_rules.publication_measurements(bound,power))
             stages.append({'id':sid,'from':phase['startUTC'],'to':phase['endUTC'],'kpis':kpis})
     generated=input_snapshot.now();start=min((stage['from'] for stage in stages),default=generated if prepare_failed else context.snapshot['preparedAt']);end=max((stage['to'] for stage in stages),default=generated)
@@ -115,7 +110,7 @@ def publish(context):
     # Finish re-observes all run-owned Jobs/Pods and restores every settings receipt.
     # Earlier execution loss or cleanup attempts cannot override that final boundary.
     cleanup=finish.get('cleanup',not_started)
-    measured=verdict(aggregated)
+    measured=judgment_rules.verdict(aggregated)
     outcome={'execution':execution_outcome([procedures['prepare'],finish]+[{'execution':stage['execution']} for stage in stage_outcomes]+[{'execution':child['execution']} for child in children]),'measurement':measured,'cleanup':cleanup,'stages':stage_outcomes}
     residuals=[];seen_refs=set()
     def collect_residuals(value,reason='ResidualState'):

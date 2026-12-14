@@ -11,6 +11,7 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
+	"k8s.io/client-go/util/retry"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	api "github.com/lab-paper-code/chill/api/v1alpha1"
@@ -143,7 +144,7 @@ func (r *Runtime) executeInjection(ctx context.Context, parent *api.EvaluationRu
 		evidence.Record.Outcome = injectionInvalid
 		evidence.Record.Reason = api.EvaluationReasonInjectionInvalid
 	} else {
-		if _, err = r.activeParent(ctx, stage); err != nil {
+		if _, err = r.effectParent(ctx, stage); err != nil {
 			return err
 		}
 		if err = r.selectInjection(ctx, parent, stage, plan, &evidence); err != nil {
@@ -157,7 +158,7 @@ func (r *Runtime) executeInjection(ctx context.Context, parent *api.EvaluationRu
 			err = r.applyInjection(ctx, parent, stage, plan, &evidence)
 			if err != nil {
 				if len(evidence.Requests) == 0 {
-					if !errors.Is(err, errInjectionExpired) && !errors.Is(err, errInjectionSelection) {
+					if !errors.Is(err, errInjectionExpired) && !errors.Is(err, errInjectionSelection) && !errors.Is(err, errParentDeleting) {
 						return err
 					}
 					evidence.Record.Outcome = injectionInvalid
@@ -274,7 +275,43 @@ func (r *Runtime) selectInjection(ctx context.Context, parent *api.EvaluationRun
 	e.Record.SelectedAt = &at
 	return nil
 }
-func (r *Runtime) applyInjection(ctx context.Context, parent *api.EvaluationRun, stage *api.EvaluationStage, plan api.FaultInjectionPlan, e *injectionEvidence) error {
+func (r *Runtime) applyInjection(ctx context.Context, parent *api.EvaluationRun, stage *api.EvaluationStage, plan api.FaultInjectionPlan, e *injectionEvidence) (err error) {
+	defer func() {
+		if err == nil || len(e.Requests) != 0 || e.Record.Outcome != injectionRequested {
+			return
+		}
+		// No mutation was issued; retract intent so a transient final read can retry.
+		// metav1.Time persists seconds even when the local intent retains nanoseconds.
+		requestedAt := e.Record.RequestedAt.Time.UTC().Truncate(time.Second)
+		resetErr := retry.RetryOnConflict(retry.DefaultRetry, func() error {
+			live := &api.EvaluationStage{}
+			if err := r.APIReader.Get(ctx, client.ObjectKeyFromObject(stage), live); err != nil {
+				return err
+			}
+			if live.UID != stage.UID {
+				return errExecutionLost
+			}
+			for i, record := range live.Status.InjectionRecords {
+				if record.ID != plan.ID || record.Outcome != injectionRequested || record.RequestedAt == nil || !record.RequestedAt.Time.UTC().Truncate(time.Second).Equal(requestedAt) {
+					continue
+				}
+				before := live.DeepCopy()
+				live.Status.InjectionRecords = append(live.Status.InjectionRecords[:i], live.Status.InjectionRecords[i+1:]...)
+				if err := r.patchStatus(ctx, live, before); err != nil {
+					return err
+				}
+				break
+			}
+			*stage = *live
+			return nil
+		})
+		if resetErr == nil {
+			e.Record.Outcome = ""
+			e.Record.RequestedAt = nil
+			e.Record.ActualOffsetSeconds = nil
+		}
+		err = errors.Join(err, resetErr)
+	}()
 	node := &corev1.Node{}
 	if err := r.APIReader.Get(ctx, client.ObjectKey{Name: e.Record.NodeRef.Name}, node); err != nil {
 		return err
@@ -303,6 +340,9 @@ func (r *Runtime) applyInjection(ctx context.Context, parent *api.EvaluationRun,
 		if err := r.markInjectionRequest(ctx, stage, plan, e); err != nil {
 			return err
 		}
+		if err := r.injectionReady(ctx, parent, stage, e); err != nil {
+			return err
+		}
 		e.Requests = append(e.Requests, map[string]any{"method": "PATCH", "path": "/api/v1/nodes/" + node.Name, "body": map[string]any{"metadata": map[string]any{"uid": node.UID, "resourceVersion": before.ResourceVersion}, "spec": map[string]any{"unschedulable": node.Spec.Unschedulable}}})
 		if err := r.Client.Patch(ctx, node, client.MergeFromWithOptions(before, client.MergeFromWithOptimisticLock{})); err != nil {
 			return err
@@ -322,6 +362,9 @@ func (r *Runtime) applyInjection(ctx context.Context, parent *api.EvaluationRun,
 				return err
 			}
 		}
+		if err := r.injectionReady(ctx, parent, stage, e); err != nil {
+			return err
+		}
 		e.Requests = append(e.Requests, map[string]any{"method": "DELETE", "path": "/api/v1/namespaces/" + parent.Namespace + "/pods/" + pod.Name, "body": metav1.DeleteOptions{Preconditions: &metav1.Preconditions{UID: &uid}}})
 		if err := r.Client.Delete(ctx, pod, &client.DeleteOptions{Preconditions: &metav1.Preconditions{UID: &uid}}); err != nil {
 			return err
@@ -335,8 +378,8 @@ func (r *Runtime) applyInjection(ctx context.Context, parent *api.EvaluationRun,
 	return nil
 }
 
-// Read/selection checks precede intent persistence; the next operation is the
-// actual mutation. A status conflict or a failed read never claims remote effects.
+// Persist intent before mutation; the final live gate still follows this patch.
+// A status conflict or a failed read never claims remote effects.
 func (r *Runtime) markInjectionRequest(ctx context.Context, stage *api.EvaluationStage, plan api.FaultInjectionPlan, e *injectionEvidence) error {
 	before := stage.DeepCopy()
 	at := r.now()
@@ -349,7 +392,7 @@ func (r *Runtime) markInjectionRequest(ctx context.Context, stage *api.Evaluatio
 }
 
 func (r *Runtime) injectionReady(ctx context.Context, parent *api.EvaluationRun, stage *api.EvaluationStage, e *injectionEvidence) error {
-	if _, err := r.activeParent(ctx, stage); err != nil {
+	if _, err := r.effectParent(ctx, stage); err != nil {
 		return err
 	}
 	v := parent.Status.FrozenConfig.Values

@@ -149,9 +149,8 @@ class Harness:
         self.save_progress()
         controller_binding=self.root/'binding.json';folder=self.root/'measured'
         if self.spec.get('failureInjection'): self.injections(folder)
-        self.measurement=publication.verdict(judgment.judge(controller_binding,folder))
-        if not input_snapshot.load(folder/'generator-barrier.json')['accepted']:
-            self.measurement={'verdict':'INVALID','reason':'GeneratorInvalid'}
+        self.measurement=judgment.judge(controller_binding,folder,
+            generator_barrier=input_snapshot.load(folder/'generator-barrier.json'))['measurement']
         self.progress('judgeEnded')
         self.save_progress()
     def injections(self,folder):
@@ -162,6 +161,8 @@ class Harness:
             record=input_snapshot.load(path)
             if any(record.get(key)!=self.execution[key] for key in ('runUID','stageUID','stageID')):
                 raise ValueError('FrozenInputInvalid: injection evidence execution identity')
+            if record.get('record',{}).get('id') != plan['id']:
+                raise ValueError('FrozenInputInvalid: injection evidence plan identity')
             records.append(record)
         self.emit({'plans':self.spec['failureInjection'],'records':records},'injection-records.json')
         events=[]
