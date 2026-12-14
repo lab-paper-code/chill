@@ -168,7 +168,6 @@ function ActionDrawer({ row, page, onClose }: { row: ActionRow; page: SchedulerO
   const candidate = query.data?.events?.[0]
   const full = !query.isError && candidate?.action && schedulerRecordMatches(ref, { at: candidate.at, offset: candidate.offset, action: candidate.action }) ? candidate : null
   const record = full?.action
-  const took = actionElapsedNanos(row)
   const compare = record ? planVsActual(record) : []
   const origin = record ? actionOrigin(record) : null
   const originReason = originMissingReason(query)
@@ -182,7 +181,7 @@ function ActionDrawer({ row, page, onClose }: { row: ActionRow; page: SchedulerO
           { label: "장치", value: nodeText(row.node) },
           { label: "서비스", value: services || null, reason: row.workloads.length ? "현재 없는 서비스" : "서비스 없음" },
           { label: "시작", value: formatDetailTime(row.startedAt) },
-          { label: "종료", value: took == null ? null : formatDetailTime(row.at), reason: "진행 중" },
+          { label: "종료", value: row.completedAt ? formatDetailTime(row.completedAt) : null, reason: "진행 중" },
           { label: "실행자", value: origin?.actor ?? null, reason: originReason },
           { label: "사유", value: origin?.reason ?? null, reason: originReason },
           ...(record?.error ? [{ label: "오류", value: <Hint text={record.error} focusable>{actionErrorLabel(record.error) ?? "원인 미분류"}</Hint> }] : []),

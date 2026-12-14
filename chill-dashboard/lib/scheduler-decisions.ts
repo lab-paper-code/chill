@@ -51,9 +51,10 @@ export function decisionControlPath(at: string, intervalNanos: WireInteger): str
   return `v1/observations/scheduler?${query({ view: "summary", filter: "other", order: "asc", from: range.from, to: new Date(start + Number(intervalNanos) / 1e6 + 1000).toISOString(), limit: "6" })}`
 }
 
-/** The newest decision row; `to` runs one hour past the mount so polling sees new decisions under one query key. */
-export function latestDecisionPath(mountedAt: number): string {
-  return `v1/observations/scheduler?${query({ view: "summary", filter: "decision", order: "desc", from: new Date(mountedAt - 3_600_000).toISOString(), to: new Date(mountedAt + 3_600_000).toISOString(), limit: "1" })}`
+/** Roll once per minute, leaving polling room until the next key without a mount-time cutoff. */
+export function latestDecisionPath(now: number): string {
+  const minute = Math.floor(now / 60_000) * 60_000
+  return `v1/observations/scheduler?${query({ view: "summary", filter: "decision", order: "desc", from: new Date(minute - 3_600_000).toISOString(), to: new Date(minute + 60_000).toISOString(), limit: "1" })}`
 }
 
 export const controlFor = (page: DecisionPage | undefined, at: string): ControlObservation | undefined =>

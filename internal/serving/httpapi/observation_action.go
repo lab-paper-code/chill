@@ -31,7 +31,7 @@ func ProjectAction(action observation.SchedulerActionObservation) (*live.ActionE
 	projected := &live.ActionEvent{Action: live.Action{
 		ID: action.ID, Kind: action.Kind, Node: live.NodeRef{UID: action.Node.UID, Name: action.Node.Name},
 		WorkloadUID: uid, Status: action.Phase, StartedAt: action.StartedAt.UTC().Format(time.RFC3339Nano), ExpectedSeconds: action.ExpectedSeconds,
-	}, Phase: "started"}
+	}, Phase: actionPhase(action)}
 	if source := action.ExpectedSource; source != nil {
 		reference, err := json.Marshal(source.Reference)
 		if err != nil {
@@ -42,14 +42,19 @@ func ProjectAction(action observation.SchedulerActionObservation) (*live.ActionE
 	if action.CompletedAt != nil {
 		completed := action.CompletedAt.UTC().Format(time.RFC3339Nano)
 		projected.CompletedAt = &completed
-		projected.Phase = "completed"
-		success := action.Phase == "complete" || action.Error == "" &&
-			(action.Phase == "NOT_SUBMITTED" || strings.EqualFold(action.Phase, mutationAccepted) ||
-				strings.EqualFold(action.Phase, mutationDeletionRequested))
-		if !success {
-			projected.Phase = "failed"
-		}
 		projected.Result = &live.ActionResult{Status: action.Phase, Error: action.Error}
 	}
 	return projected, nil
+}
+
+func actionPhase(action observation.SchedulerActionObservation) string {
+	if action.CompletedAt == nil {
+		return "started"
+	}
+	if action.Phase == "complete" || action.Error == "" &&
+		(action.Phase == "NOT_SUBMITTED" || strings.EqualFold(action.Phase, mutationAccepted) ||
+			strings.EqualFold(action.Phase, mutationDeletionRequested)) {
+		return "completed"
+	}
+	return "failed"
 }

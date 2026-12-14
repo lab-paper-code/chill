@@ -27,8 +27,7 @@ export const phaseStatus = (code: string): StatusInfo => phases[code.toUpperCase
 
 /** Summary action row: `workloadUID` and `workloadUIDs` (the services the action is for) are absent on older servers and on actions for no service. */
 type SummaryAction = NonNullable<SchedulerObservationSummary["action"]> & { workloadUID?: string; workloadUIDs?: string[] | null }
-export type ActionRow = { id: string; kind: string; node: { uid: string; name: string }; startedAt: string; at: string; phase: string; workloads: string[]; event: SchedulerObservationSummary }
-const finished = new Set(["complete", "completed", "failed", "partial", "cancel", "canceled"])
+export type ActionRow = { id: string; kind: string; node: { uid: string; name: string }; startedAt: string; completedAt?: string; at: string; phase: string; workloads: string[]; event: SchedulerObservationSummary }
 
 /** One row per action id: the newest record of the loaded page (order is newest first). */
 export function groupActions(events: SchedulerObservationSummary[]): ActionRow[] {
@@ -38,14 +37,14 @@ export function groupActions(events: SchedulerObservationSummary[]): ActionRow[]
     if (!a || seen.has(a.id)) continue
     seen.add(a.id)
     const workloads = [...new Set([...(a.workloadUID ? [a.workloadUID] : []), ...(a.workloadUIDs ?? [])])]
-    rows.push({ id: a.id, kind: a.kind, node: a.node, startedAt: a.startedAt, at: event.at, phase: a.phase, workloads, event })
+    rows.push({ id: a.id, kind: a.kind, node: a.node, startedAt: a.startedAt, completedAt: a.completedAt, at: event.at, phase: a.phase, workloads, event })
   }
   return rows
 }
 
 /** Nanoseconds from start to the finishing record; null while the action is not finished. */
-export const actionElapsedNanos = (row: Pick<ActionRow, "phase" | "startedAt" | "at">): number | null =>
-  finished.has(row.phase) ? Math.max(0, Date.parse(row.at) - Date.parse(row.startedAt)) * 1e6 : null
+export const actionElapsedNanos = (row: Pick<ActionRow, "completedAt" | "startedAt">): number | null =>
+  row.completedAt ? Math.max(0, Date.parse(row.completedAt) - Date.parse(row.startedAt)) * 1e6 : null
 
 type Obj = Record<string, unknown>
 const obj = (v: unknown): Obj | undefined => (v !== null && typeof v === "object" && !Array.isArray(v) ? v as Obj : undefined)

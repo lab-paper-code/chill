@@ -10,6 +10,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"slices"
 	"strconv"
 	"strings"
@@ -389,6 +390,53 @@ func TestSchedulerHistorySummaryCarriesActionWorkload(t *testing.T) {
 		action := page.Events[i].Action
 		if string(action["workloadUID"]) != want.uid || string(action["workloadUIDs"]) != want.uids {
 			t.Fatalf("action %d workload: %s", i, response.Body)
+		}
+	}
+}
+
+func TestSchedulerHistorySummaryPreservesActionCompletion(t *testing.T) {
+	h := rawHTTPHandler(t, &rawHTTPArchive{}, true)
+	from := time.Now().UTC().Add(-time.Minute)
+	completed := from.Add(time.Second)
+	cases := []struct {
+		phase, failure, want string
+		ended                bool
+	}{
+		{"Accepted", "", "completed", true},
+		{"accepted", "", "completed", true},
+		{"DeletionRequested", "", "completed", true},
+		{"NOT_SUBMITTED", "", "completed", true},
+		{"Accepted", "CreateError", "failed", true},
+		{"failed", "ActualError", "failed", true},
+		{"unknown", "", "failed", true},
+		{"running", "", "running", false},
+		{"validated", "", "validated", false},
+	}
+	for i, tc := range cases {
+		action := &observation.SchedulerActionObservation{
+			ID: strconv.Itoa(i), Kind: "measurement-post", Phase: tc.phase, Error: tc.failure, StartedAt: from,
+		}
+		if tc.ended {
+			action.CompletedAt = &completed
+		}
+		if err := h.observationLog.SchedulerRecord(observation.SchedulerObservation{At: completed.Add(time.Duration(i) * time.Second), Action: action}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	response := rawHTTPRequest(h, "/api/v1/observations/scheduler?"+url.Values{
+		"from": {from.Format(time.RFC3339Nano)}, "to": {from.Add(time.Minute).Format(time.RFC3339Nano)}, "limit": {"10"}, "view": {"summary"},
+	}.Encode())
+	var page struct {
+		Events []struct{ Action schedulerHistoryAction }
+	}
+	if err := json.Unmarshal(response.Body.Bytes(), &page); err != nil || response.Code != http.StatusOK || len(page.Events) != len(cases) {
+		t.Fatalf("summary response: status=%d err=%v body=%s", response.Code, err, response.Body)
+	}
+	for i, tc := range cases {
+		action := page.Events[i].Action
+		if action.Phase != tc.want || (action.CompletedAt != nil) != tc.ended ||
+			action.CompletedAt != nil && !action.CompletedAt.Equal(completed) {
+			t.Fatalf("action %d: %+v", i, action)
 		}
 	}
 }

@@ -124,7 +124,7 @@ export type SchedulerObservationPage = {from:string;to:string;events:SchedulerOb
 export type SchedulerObservationSummary = Pick<SchedulerObservation,"at"|"offset"|"node"|"powerJoules"> & {
   decision?:Pick<SchedulerDecision,"at"|"status">;snapshot?:Pick<SchedulerSnapshot,"at">
   settings?:Pick<SchedulerSettingsChange,"actorUsername"|"actorUID"|"appliedAt"|"error">
-  action?:Pick<SchedulerActionObservation,"id"|"kind"|"node"|"phase"|"startedAt">;power?:Pick<PowerResult,"startedAt">
+  action?:Pick<SchedulerActionObservation,"id"|"kind"|"node"|"phase"|"startedAt"|"completedAt">;power?:Pick<PowerResult,"startedAt">
 }
 export type SchedulerObservationSummaryPage = Omit<SchedulerObservationPage,"events"> & {events:SchedulerObservationSummary[]|null}
 export type OperatingPowerSourceIdentity = {kind:string;nodeName?:string;namespace?:string;podName?:string;endpoint:string;metric:string;metricLabels?:Record<string,string>;thermalEndpoint?:string;thermalMetrics?:{observationAvailable:string;active:string;cpuCoreThrottleEvents:string;cpuPackageThrottleEvents:string;latched:string;maximumTemperatureCelsius:string}}

@@ -1,8 +1,8 @@
 import assert from "node:assert/strict"
 import test from "node:test"
 import { advancedIssue, nameIssue, pathSupport } from "./measurements-request-form.ts"
-import { defaultAdvanced, emptyDraft, manifest, type Advanced } from "./measurement-request.ts"
-import type { InventoryClass, ModelCompatibility } from "./read-types.ts"
+import { defaultAdvanced, emptyDraft, manifest, requestDetailSource, type Advanced } from "./measurement-request.ts"
+import type { CampaignResult, InventoryClass, MeasurementPlan, ModelCompatibility } from "./read-types.ts"
 
 const model = { spec: {
   artifacts: [
@@ -60,4 +60,40 @@ test("request names are DNS-1123 and unique", () => {
   assert.equal(nameIssue("", undefined, false), "")
   assert.equal(nameIssue("Bad"), "소문자, 숫자, -, . 200자 이내")
   assert.equal(nameIssue("taken", new Set(["taken"])), "이미 있는 이름")
+})
+
+test("request detail pins identity for results, error bodies and stored plans", () => {
+  const plan = { metadata: { name: "same-name", uid: "current" }, spec: {}, status: { phase: "Complete" } } as MeasurementPlan
+  const data: CampaignResult = {
+    apiVersion: "edge.dacs.io/v1alpha1", kind: "BatchEnergyOptimizationResult", readAt: "2026-01-01T00:00:00Z",
+    campaign: { ...plan.metadata, namespace: "test", resourceVersion: "1", generation: 1, spec: plan.spec, storedResult: null },
+    resultRows: [],
+  }
+  const sources = [
+    { result: { data }, stored: undefined },
+    { result: { error: { status: 500, data } }, stored: undefined },
+    { result: { error: { status: 500, data: {} } }, stored: plan },
+  ]
+  for (const { result, stored } of sources) {
+    const old = requestDetailSource("old", result, stored)
+    assert.equal(old.wrongUID, true)
+    assert.equal(old.campaign, undefined)
+    assert.equal(old.data, undefined)
+    assert.equal(old.plan, undefined)
+    for (const uid of ["current", null, ""]) {
+      const selected = requestDetailSource(uid, result, stored)
+      assert.equal(selected.wrongUID, false)
+      assert.equal(selected.campaign?.uid, "current")
+    }
+  }
+  const cached = { ...data, campaign: { ...data.campaign, uid: "old" } }
+  assert.equal(requestDetailSource("old", { data: cached, error: { status: 500, data } }).campaign, undefined)
+  assert.equal(requestDetailSource("old", { data: cached, error: { status: 500, data: {} } }, plan).campaign, undefined)
+  assert.equal(requestDetailSource("old", { data: cached, error: { status: 404, data: {} } }).campaign, undefined)
+  for (const status of [401, 403]) {
+    const denied = requestDetailSource(null, { data, error: { status, data } }, plan)
+    assert.equal(denied.campaign, undefined)
+    assert.equal(denied.data, undefined)
+    assert.equal(denied.plan, undefined)
+  }
 })

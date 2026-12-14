@@ -658,12 +658,14 @@ func (l *ObservationLog) decodeSchedulerPageRecord(read *observationRead, raw []
 			Error         string
 		}
 		Action *struct {
-			ID        string
-			Kind      string
-			Node      serving.NodeReference
-			Phase     string
-			StartedAt time.Time
-			Expected  *struct {
+			ID          string
+			Kind        string
+			Node        serving.NodeReference
+			Phase       string
+			StartedAt   time.Time
+			CompletedAt *time.Time
+			Error       string
+			Expected    *struct {
 				WorkloadUID  string
 				WorkloadUIDs []string
 				Prepare      *struct{ Owner *struct{ UID string } }
@@ -695,7 +697,7 @@ func (l *ObservationLog) decodeSchedulerPageRecord(read *observationRead, raw []
 		record.Settings = &SchedulerSettingsChange{ActorUsername: s.ActorUsername, ActorUID: s.ActorUID, AppliedAt: s.AppliedAt, Error: s.Error}
 	}
 	if a := line.Action; a != nil {
-		record.Action = &SchedulerActionObservation{ID: a.ID, Kind: a.Kind, Node: a.Node, Phase: a.Phase, StartedAt: a.StartedAt}
+		record.Action = &SchedulerActionObservation{ID: a.ID, Kind: a.Kind, Node: a.Node, Phase: a.Phase, StartedAt: a.StartedAt, CompletedAt: a.CompletedAt, Error: a.Error}
 		if e := a.Expected; e != nil {
 			record.Summary.ActionWorkloadUID, record.Summary.ActionWorkloadUIDs = e.WorkloadUID, e.WorkloadUIDs
 			if e.WorkloadUID == "" && e.Prepare != nil && e.Prepare.Owner != nil {

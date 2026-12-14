@@ -3,11 +3,11 @@ import test from "node:test"
 import { actionElapsedNanos, actionErrorLabel, actionOrigin, clusterRow, groupActions, originMissingReason, phaseStatus, planVsActual, reservationText } from "./scheduler-actions.ts"
 
 const node = { uid: "", name: "" }
-const rec = (id: string, phase: string, at: string) => ({ at, action: { id, kind: "prepare", node, phase, startedAt: "2026-01-01T00:00:00Z" } })
+const rec = (id: string, phase: string, at: string, completedAt?: string) => ({ at, action: { id, kind: "prepare", node, phase, startedAt: "2026-01-01T00:00:00Z", completedAt } })
 
 test("groupActions keeps the newest record per id", () => {
-  const rows = groupActions([rec("a", "complete", "2026-01-01T00:00:30Z"), rec("a", "running", "2026-01-01T00:00:01Z"), rec("b", "running", "2026-01-01T00:00:02Z")])
-  assert.deepEqual(rows.map(r => [r.id, r.phase]), [["a", "complete"], ["b", "running"]])
+  const rows = groupActions([rec("a", "completed", "2026-01-01T00:00:31Z", "2026-01-01T00:00:30Z"), rec("a", "running", "2026-01-01T00:00:01Z"), rec("b", "running", "2026-01-01T00:00:02Z")])
+  assert.deepEqual(rows.map(r => [r.id, r.phase]), [["a", "completed"], ["b", "running"]])
   assert.equal(actionElapsedNanos(rows[0]), 30e9)
   assert.equal(actionElapsedNanos(rows[1]), null)
 })

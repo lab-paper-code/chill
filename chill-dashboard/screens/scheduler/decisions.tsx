@@ -13,7 +13,7 @@ import type { WorkloadView } from "@/lib/domain"
 import { Checkbox } from "@/components/ui/checkbox"
 import {
   Button, DataTable, EmptyState, FilterBar, HeadroomBar, Page, PageHeader, PageTabs, QueryBoundary, RawDialog, StatRow, StatTile, StatusDot,
-  TimeRange, TimeText, resolveTimeRange, useTimeRangeParam, type Column, type TimeRangeValue,
+  TimeRange, TimeText, resolveTimeRange, useNow, useTimeRangeParam, type Column, type TimeRangeValue,
 } from "@/components/kit"
 import { DecisionDetail, ReasonSummary } from "./decision-detail"
 import { DecisionCompare } from "./decision-compare"
@@ -55,8 +55,8 @@ export function DecisionsScreen() {
 
 function Tiles() {
   const settings = useChillQuery<SchedulerSettings>("v1/scheduler/settings", decoder)
-  const [mountedAt] = React.useState(() => Date.now())
-  const latest = useChillQuery<DecisionPage>(latestDecisionPath(mountedAt), { poll: true, ...decoder })
+  const now = useNow()
+  const latest = useChillQuery<DecisionPage>(latestDecisionPath(now), { enabled: now > 0, poll: true, ...decoder })
   const last = latest.data?.events?.find(row => row.decision)
   const interval = settings.data?.controlIntervalNanos
   const elapsed = last?.decision?.evaluationElapsedNanos

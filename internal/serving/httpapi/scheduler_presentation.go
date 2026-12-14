@@ -228,6 +228,7 @@ type schedulerHistoryAction struct {
 	Node         serving.NodeReference `json:"node"`
 	Phase        string                `json:"phase"`
 	StartedAt    time.Time             `json:"startedAt"`
+	CompletedAt  *time.Time            `json:"completedAt,omitempty"`
 	WorkloadUID  string                `json:"workloadUID,omitempty"`
 	WorkloadUIDs []string              `json:"workloadUIDs,omitempty"`
 }
@@ -269,7 +270,14 @@ func schedulerHistoryObservations(records []observation.SchedulerObservation) []
 			row.Settings = &schedulerHistorySettings{s.ActorUsername, s.ActorUID, s.AppliedAt, s.Error}
 		}
 		if a := record.Action; a != nil {
-			row.Action = &schedulerHistoryAction{a.ID, a.Kind, a.Node, a.Phase, a.StartedAt, summary.ActionWorkloadUID, summary.ActionWorkloadUIDs}
+			phase := a.Phase
+			if a.CompletedAt != nil {
+				phase = actionPhase(*a)
+			}
+			row.Action = &schedulerHistoryAction{
+				ID: a.ID, Kind: a.Kind, Node: a.Node, Phase: phase, StartedAt: a.StartedAt, CompletedAt: a.CompletedAt,
+				WorkloadUID: summary.ActionWorkloadUID, WorkloadUIDs: summary.ActionWorkloadUIDs,
+			}
 		}
 		if p := record.Power; p != nil {
 			row.Power = &schedulerHistoryPower{p.StartedAt}

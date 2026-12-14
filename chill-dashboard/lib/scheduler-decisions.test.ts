@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
-import { compareRows, decisionControlPath, decisionRecordPath, decisionResult, headline, latencyRows, recordFacts, summaryFacts, tickPhases, type ControlObservation } from "./scheduler-decisions.ts"
+import { compareRows, decisionControlPath, decisionRecordPath, decisionResult, headline, latencyRows, latestDecisionPath, recordFacts, summaryFacts, tickPhases, type ControlObservation } from "./scheduler-decisions.ts"
 import type { SchedulerCandidate, SchedulerDecision } from "./read-types.ts"
 
 const plan = (id: string, keep: boolean, joules: number | null, expected: number | null): SchedulerCandidate =>
@@ -16,6 +16,21 @@ test("record and control paths select the exact decision instant", () => {
   const control = new URLSearchParams(decisionControlPath("2026-11-13T15:06:11Z", 10_000_000_000n)!.split("?")[1])
   assert.equal(control.get("filter"), "other")
   assert.equal(control.get("to"), "2026-11-13T15:06:22.000Z")
+})
+
+test("latest decision polling rolls beyond one hour with a stable minute key", () => {
+  const mounted = Date.parse("2026-11-13T15:06:11Z")
+  assert.equal(latestDecisionPath(mounted), latestDecisionPath(mounted + 40_000))
+  for (const elapsed of [0, 3_600_001, 25 * 3_600_000]) {
+    const now = mounted + elapsed
+    const params = new URLSearchParams(latestDecisionPath(now).split("?")[1])
+    assert.equal(params.get("order"), "desc")
+    assert.equal(params.get("limit"), "1")
+    assert.ok(Date.parse(params.get("from")!) <= now - 3_600_000)
+    assert.ok(Date.parse(params.get("to")!) > now)
+    assert.ok(Date.parse(params.get("to")!) - now <= 60_000)
+  }
+  assert.notEqual(latestDecisionPath(mounted), latestDecisionPath(mounted + 3_600_001))
 })
 
 test("result reads the target-keep marker for Feasible and Keep only", () => {

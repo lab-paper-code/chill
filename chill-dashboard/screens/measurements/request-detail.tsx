@@ -10,17 +10,16 @@ import { useChillMutation, useChillQuery, useSession } from "@/lib/client"
 import { ApiError } from "@/lib/client-transport"
 import { useMeasurementPlans } from "@/hooks/use-measurement-data"
 import { currentRunCondition, runSpec } from "@/lib/measurement-coverage"
+import { requestDetailSource } from "@/lib/measurement-request"
 import { requestPhase } from "@/lib/measurements-coverage-matrix"
 import { deviceClassLabel, executionPathLabel, powerModeLabel } from "@/lib/display-labels"
 import { parseSchedulerJSON, stringifySchedulerJSON } from "@/lib/scheduler"
 import { formatNumber, msNumber } from "@/lib/format"
 import { measurementStatus } from "@/lib/status-labels"
-import type { CampaignResult, MeasurementFailure, MeasurementPlanSpec, ProfilingRun, ResultRow, RunsView } from "@/lib/read-types"
+import type { CampaignResult, MeasurementFailure, ProfilingRun, ResultRow, RunsView } from "@/lib/read-types"
 import { SessionResultSection, SessionStatusSection, sessionSettingFields } from "./request-session"
 
 const plansPath = (namespace: string) => `v1/namespaces/${encodeURIComponent(namespace)}/batch-energy-optimizations`
-
-type Campaign = CampaignResult["campaign"] & { spec: MeasurementPlanSpec }
 
 const resultColumns: Column<ResultRow>[] = [
   { key: "batch", header: "배치", unit: "건", numeric: true, cell: r => r.batch, sortValue: r => r.batch, csv: r => r.batch },
@@ -50,9 +49,8 @@ export function MeasurementRequestDetailScreen({ name }: { name: string }) {
   const denied = [401, 403].includes(result.error?.status ?? 0)
   const errorBody = !denied ? (result.error?.data as Partial<CampaignResult> | null | undefined) : undefined
   const stored = useMeasurementPlans(namespace, !!result.error && !denied && !errorBody?.campaign)
-  const plan = stored.data?.items?.find(p => p.metadata.name === name && (!params.get("uid") || p.metadata.uid === params.get("uid")))
-  const data: Partial<CampaignResult> | undefined = result.data ?? (errorBody?.campaign ? errorBody : undefined)
-  const campaign = (data?.campaign ?? (plan ? { ...plan.metadata, ...plan.status, spec: plan.spec } : undefined)) as Campaign | undefined
+  const source = stored.data?.items?.find(p => p.metadata.name === name)
+  const { data, plan, campaign, wrongUID } = requestDetailSource(params.get("uid"), result, source)
   const assessment = data?.assessment ?? plan?.assessment
   const rows = data?.resultRows ?? []
   const failures: MeasurementFailure[] = assessment?.failureSummary ?? []
@@ -72,7 +70,8 @@ export function MeasurementRequestDetailScreen({ name }: { name: string }) {
     return (
       <Page>
         <PageHeader title={name} />
-        <QueryBoundary query={result} skeleton="block">{() => null}</QueryBoundary>
+        {wrongUID ? <EmptyState title="대상이 바뀜" action={<Link href="/measurements/requests" className={buttonClassName({ variant: "outline" })}>목록</Link>} />
+          : <QueryBoundary<unknown> query={result.error && !denied && !errorBody?.campaign ? stored : result} skeleton="block" isEmpty={() => true} empty={<EmptyState title="측정 요청 없음" />}>{() => null}</QueryBoundary>}
       </Page>
     )
   }

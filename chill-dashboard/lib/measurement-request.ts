@@ -1,5 +1,5 @@
 import type { DatasetResource, DatasetSpec, PreprocessorResource, PreprocessorSpec, ModelResource, WorkloadSummary, ExecutionPath } from "./domain.ts"
-import type { ActiveProtocol, MeasurementPlan, MeasurementPlanSpec, MeasurementTiming, ProfilesView, InventoryClass, InventoryNode } from "./read-types.ts"
+import type { ActiveProtocol, CampaignResult, MeasurementPlan, MeasurementPlanSpec, MeasurementTiming, ProfilesView, InventoryClass, InventoryNode } from "./read-types.ts"
 import { measurementRequestName } from "./measurements.ts"
 import { staticCompatibility } from "./measurement-coverage.ts"
 
@@ -15,6 +15,17 @@ export function requestCopySource(name:string,namespace:string,uid:string|null,p
   return !source?.metadata.uid||uid&&source.metadata.uid!==uid
     ?{source:undefined,error:"복사 원본 없음"}
     :{source,error:""}
+}
+
+/** A failed refresh supersedes cached results; every source shares the same identity boundary. */
+export function requestDetailSource(uid:string|null,result:{data?:CampaignResult;error?:{status:number;data:unknown}|null},stored?:MeasurementPlan) {
+  const denied=[401,403].includes(result.error?.status??0)
+  const body=result.error ? result.error.data as Partial<CampaignResult>|null : result.data
+  const data=denied ? undefined : body?.campaign ? body : undefined
+  const plan=denied||data?.campaign ? undefined : stored
+  const campaign=(data?.campaign??(plan?{...plan.metadata,...plan.status,spec:plan.spec}:undefined)) as (CampaignResult["campaign"]&{spec:MeasurementPlanSpec})|undefined
+  const wrongUID=!!uid&&!!campaign&&campaign.uid!==uid
+  return wrongUID ? {data:undefined,plan:undefined,campaign:undefined,wrongUID} : {data,plan,campaign,wrongUID}
 }
 
 // Reuse actual server values, never invent protocol constants.
